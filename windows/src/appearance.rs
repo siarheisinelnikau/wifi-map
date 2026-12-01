@@ -23,27 +23,13 @@ pub fn load_logo(ctx: &egui::Context, icon: &image::RgbaImage) {
 }
 
 pub fn logo(ui: &mut egui::Ui, size: f32) {
-    if let Some(logo) = ui
-        .ctx()
-        .data(|data| data.get_temp::<egui::TextureHandle>(logo_id()))
-    {
+    if let Some(logo) = logo_texture(ui.ctx()) {
         ui.image((logo.id(), egui::Vec2::splat(size)));
     }
 }
 
-pub fn splash(ctx: &egui::Context, theme: Theme, message: &str) {
-    let p = Palette::for_theme(theme);
-    egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(p.background))
-        .show(ctx, |ui| {
-            ui.add_space((ui.available_height() - 172.0).max(0.0) / 2.0);
-            ui.vertical_centered(|ui| {
-                logo(ui, 88.0);
-                ui.add_space(8.0);
-                ui.heading("WifiMap");
-                ui.colored_label(p.muted, message);
-            });
-        });
+pub fn logo_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+    ctx.data(|data| data.get_temp(logo_id()))
 }
 
 #[derive(Clone, Copy)]

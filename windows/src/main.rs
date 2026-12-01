@@ -5,6 +5,7 @@ mod host;
 #[cfg(windows)]
 mod instance;
 mod render;
+mod splash;
 mod ui;
 mod workers;
 use std::{path::PathBuf, process::ExitCode};
@@ -22,7 +23,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
     let mut initial = None;
     let mut diagnostics = None;
-    let mut lifecycle_probe = false;
+    let mut probe = None;
     let mut update_failed = None;
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -31,7 +32,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let screen = args.next()
                     .as_deref().and_then(std::ffi::OsStr::to_str)
                     .and_then(render::Screen::parse)
-                    .ok_or("Choose workspace, settings or splash")?;
+                    .ok_or("Choose workspace, settings, splash, splash-reveal or splash-handoff")?;
                 return render::capture(&path, screen);
             }
             Some("--apply-update")=>{
@@ -53,7 +54,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Some("--diagnostics")=>diagnostics=Some(PathBuf::from(args.next().ok_or("Missing diagnostics output path")?)),
             Some("--diagnostics-lifecycle") => {
                 diagnostics = Some(PathBuf::from(args.next().ok_or("Missing diagnostics output path")?));
-                lifecycle_probe = true;
+                probe = Some(host::ProbeMode::Lifecycle);
+            }
+            Some("--diagnostics-splash-skip") => {
+                diagnostics = Some(PathBuf::from(args.next().ok_or("Missing diagnostics output path")?));
+                probe = Some(host::ProbeMode::SkipSplash);
+            }
+            Some("--record-launch") => {
+                probe = Some(host::ProbeMode::RecordLaunch(PathBuf::from(args.next().ok_or("Missing recording directory")?)));
             }
             Some("--update-failed")=>update_failed=Some(PathBuf::from(args.next().ok_or("Missing update result path")?)),
             _=>return Err("Unknown argument. Use --open PROJECT, --diagnostics PATH, --capture PNG SCREEN or --peer-server IP:PORT TOKEN.".into()),
@@ -73,10 +81,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             launch.open,
             diagnostics,
             launch.update_failed,
-            lifecycle_probe,
+            probe,
             primary,
         )
     }
     #[cfg(not(windows))]
-    host::run(initial, diagnostics, update_failed, lifecycle_probe)
+    host::run(initial, diagnostics, update_failed, probe)
 }

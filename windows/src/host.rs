@@ -4,7 +4,8 @@ use crate::instance::{Incoming, Primary};
 use crate::{
     app::{PendingAction, WifiApp},
     appearance,
-    render::Bitmap,
+    render::{Bitmap, LaunchRecording},
+    splash::{self, Animation},
     workers::EventSink,
 };
 use std::{
@@ -26,6 +27,7 @@ use winit::{
 pub enum Event {
     Wake,
     Probe(Probe),
+    ProbeEscape,
     #[cfg(windows)]
     Launch(Incoming),
     Accessibility(egui_winit::accesskit_winit::Event),
@@ -38,10 +40,22 @@ pub enum Probe {
     Finish,
 }
 
-fn start_probe(proxy: EventLoopProxy<Event>) -> std::io::Result<()> {
+pub enum ProbeMode {
+    Lifecycle,
+    SkipSplash,
+    RecordLaunch(PathBuf),
+}
+
+fn start_probe(proxy: EventLoopProxy<Event>, skip: bool) -> std::io::Result<()> {
     std::thread::Builder::new()
         .name("wifimap-lifecycle-probe".into())
         .spawn(move || {
+            if skip {
+                std::thread::sleep(Duration::from_millis(220));
+                if proxy.send_event(Event::ProbeEscape).is_err() {
+                    return;
+                }
+            }
             for (delay, step) in [
                 (2_000, Probe::IdleStart),
                 (5_000, Probe::Minimize),
@@ -66,6 +80,8 @@ impl From<egui_winit::accesskit_winit::Event> for Event {
 struct Statistics {
     layouts: u64,
     splash_frames: u64,
+    first_splash_present: Option<Instant>,
+    splash_visible_ms: Option<u128>,
     input_repaints: u64,
     cursor_repaints: u64,
     timer_repaints: u64,
@@ -94,8 +110,10 @@ pub struct Host {
     diagnostics: Option<PathBuf>,
     error: Option<String>,
     update_failed: Option<PathBuf>,
-    opening_at_launch: bool,
-    lifecycle_probe: bool,
+    splash: Option<Animation>,
+    probe: Option<ProbeMode>,
+    probe_escape: bool,
+    recording: Option<LaunchRecording>,
     samples: Vec<String>,
     activations: u32,
     #[cfg(windows)]
@@ -137,7 +155,10 @@ impl Host {
             let _ = proxy.send_event(Event::Wake);
         });
         let mut app = WifiApp::new(ctx.clone(), receiver, sink, self.initial.take());
-        self.opening_at_launch &= app.prefs.show_splash_on_launch;
+        app.check_updates(false);
+        if splash::enabled(&app.prefs) {
+            self.splash = splash::load_art(&ctx).ok().map(Animation::new);
+        }
         if let Some(path) = &self.update_failed {
             app.status = Some(wifi_map::error::AppError::detail(
                 "update_install",
@@ -158,8 +179,12 @@ impl Host {
         // AccessKit must be initialized before first visibility.
         window.set_visible(true);
         window.request_redraw();
-        if self.lifecycle_probe {
-            start_probe(self.proxy.clone())?;
+        if let Some(mode) = self.probe.take() {
+            let skip = matches!(mode, ProbeMode::SkipSplash);
+            if let ProbeMode::RecordLaunch(directory) = mode {
+                self.recording = Some(LaunchRecording::new(directory));
+            }
+            start_probe(self.proxy.clone(), skip)?;
         }
         #[cfg(windows)]
         for incoming in std::mem::take(&mut self.launch_waiting) {
@@ -184,6 +209,7 @@ impl Host {
         if incoming.accepted.send(true).is_err() {
             return;
         }
+        self.splash = None;
         if let Some(path) = launch.open {
             app.enqueue_open(path);
         }
@@ -230,7 +256,8 @@ impl Host {
             state.schedule.invalidate();
         }
         let start = Instant::now();
-        if state.schedule.dirty {
+        let compose = state.schedule.dirty;
+        if compose {
             let mut raw = state.input.take_egui_input(&state.window);
             egui_winit::update_viewport_info(
                 raw.viewports.entry(egui::ViewportId::ROOT).or_default(),
@@ -238,20 +265,47 @@ impl Host {
                 &state.window,
                 self.stats.layouts == 0,
             );
+            if std::mem::take(&mut self.probe_escape) && self.splash.is_some() {
+                raw.events.push(egui::Event::Key {
+                    key: egui::Key::Escape,
+                    physical_key: Some(egui::Key::Escape),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            let frame = if self.splash.is_some() {
+                let skip = splash::skip_requested(&raw.events);
+                // Input used to skip the splash also belongs to this frame, including
+                // any matching release. Keep it away from workspace controls.
+                raw.events.clear();
+                if skip {
+                    None
+                } else {
+                    self.splash
+                        .as_mut()
+                        .and_then(|animation| animation.frame(start))
+                }
+            } else {
+                None
+            };
+            if frame.is_none() {
+                self.splash = None;
+            }
             let layout = Instant::now();
             let output = state.ctx.run(raw, |ctx| {
-                if self.opening_at_launch {
-                    app.drain_events(ctx);
-                    self.opening_at_launch = app.busy.is_some();
-                }
-                if self.opening_at_launch {
-                    appearance::splash(ctx, app.prefs.theme, app.text().get("working"));
-                } else {
+                if frame.is_none_or(splash::Frame::shows_workspace) {
                     app.ui(ctx);
+                } else {
+                    app.drain_events(ctx);
+                }
+                if let (Some(frame), Some(animation)) = (frame, &self.splash) {
+                    splash::paint(ctx, &animation.art, app.text(), frame);
+                    ctx.request_repaint_after(frame.next_frame());
                 }
             });
             self.stats.layouts += 1;
-            self.stats.splash_frames += u64::from(self.opening_at_launch);
+            self.stats.splash_frames += u64::from(frame.is_some());
             self.stats.layout_us += layout.elapsed().as_micros();
             state
                 .input
@@ -287,6 +341,17 @@ impl Host {
         buffer.copy_from_slice(&state.bitmap.pixels);
         buffer.present()?;
         self.stats.presents += 1;
+        let presented = Instant::now();
+        if self.splash.is_some() {
+            self.stats.first_splash_present.get_or_insert(presented);
+        } else if let Some(first) = self.stats.first_splash_present {
+            self.stats
+                .splash_visible_ms
+                .get_or_insert_with(|| (presented - first).as_millis());
+        }
+        if compose && let Some(recording) = &mut self.recording {
+            recording.presented(presented, &state.bitmap, self.splash.is_some());
+        }
         self.stats.present_us += present.elapsed().as_micros();
         self.stats.max_frame_us = self.stats.max_frame_us.max(start.elapsed().as_micros());
         if app.exit {
@@ -351,7 +416,15 @@ impl ApplicationHandler<Event> for Host {
         }
         if let Some(state) = &mut self.state {
             let response = state.input.on_window_event(&state.window, &event);
-            if response.repaint {
+            // The launch scene has no hover states. Keep motion on its frame
+            // deadline and leave presses free to skip immediately.
+            if response.repaint
+                && !(self.splash.is_some()
+                    && matches!(
+                        event,
+                        WindowEvent::CursorMoved { .. } | WindowEvent::MouseWheel { .. }
+                    ))
+            {
                 self.stats.input_repaints += 1;
                 self.stats.cursor_repaints +=
                     u64::from(matches!(event, WindowEvent::CursorMoved { .. }));
@@ -370,6 +443,10 @@ impl ApplicationHandler<Event> for Host {
         };
         match event {
             Event::Wake => state.schedule.invalidate(),
+            Event::ProbeEscape => {
+                self.probe_escape = true;
+                state.schedule.invalidate();
+            }
             Event::Probe(step) => {
                 let name = match step {
                     Probe::IdleStart => "idle_start",
@@ -470,6 +547,11 @@ impl ApplicationHandler<Event> for Host {
             let _ = writeln!(data, "splash_frames={}", self.stats.splash_frames);
             let _ = writeln!(
                 data,
+                "splash_visible_ms={}",
+                self.stats.splash_visible_ms.unwrap_or(0)
+            );
+            let _ = writeln!(
+                data,
                 "project_loaded={}",
                 self.app.as_ref().is_some_and(|app| app.path.is_some())
             );
@@ -484,7 +566,7 @@ pub fn run(
     initial: Option<PathBuf>,
     diagnostics: Option<PathBuf>,
     update_failed: Option<PathBuf>,
-    lifecycle_probe: bool,
+    probe: Option<ProbeMode>,
     #[cfg(windows)] primary: Primary,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let event_loop = EventLoop::<Event>::with_user_event().build()?;
@@ -497,13 +579,15 @@ pub fn run(
         proxy: event_loop.create_proxy(),
         state: None,
         app: None,
-        opening_at_launch: initial.is_some(),
+        splash: None,
         initial,
         stats: Statistics::default(),
         diagnostics,
         error: None,
         update_failed,
-        lifecycle_probe,
+        probe,
+        probe_escape: false,
+        recording: None,
         samples: Vec::new(),
         activations: 0,
         #[cfg(windows)]
@@ -512,6 +596,9 @@ pub fn run(
     event_loop.run_app(&mut host)?;
     if let Some(error) = host.error {
         return Err(error.into());
+    }
+    if let Some(recording) = host.recording {
+        recording.save()?;
     }
     Ok(())
 }

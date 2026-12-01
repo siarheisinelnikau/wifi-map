@@ -10,7 +10,7 @@ The Windows and Android apps read and write the same `.wifimap` project format. 
 
 ![WifiMap settings on Windows](docs/windows-settings.png)
 
-Windows 10 and 11 x64 are supported. Run the portable executable directly. Opening a project from another launch sends it to the existing window. In Settings under Appearance, clear **Show splash screen on launch** to go straight to the workspace while the initial project opens.
+Windows 10 and 11 x64 are supported. Run the portable executable directly. Opening a project from another launch sends it to the existing window. Click or press Esc to skip the animated launch scene. In Settings under Appearance, clear **Show splash screen on launch** to go straight to the workspace. **Reduce motion** also opens the workspace directly.
 
 ## Android
 
@@ -26,6 +26,7 @@ The preview APK is development-signed and uses the separate `com.siarheisinelnik
 
 - [Published previews](https://github.com/siarheisinelnikau/wifi-map/releases)
 - [Build artifacts](https://github.com/siarheisinelnikau/wifi-map/actions)
+- [WifiMap 0.2.3 Windows preview notes](docs/release-notes-v0.2.3.md)
 - [WifiMap 0.2.2 Windows preview notes](docs/release-notes-v0.2.2.md)
 - [WifiMap 0.2.1 preview notes](docs/release-notes-v0.2.1.md)
 - [GPL-3.0 license](LICENSE)

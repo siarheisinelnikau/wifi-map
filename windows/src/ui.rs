@@ -28,10 +28,6 @@ impl WifiApp {
     pub fn ui(&mut self, ctx: &egui::Context) {
         self.drain_events(ctx);
         self.open_queued_launch();
-        if !self.startup_check {
-            self.startup_check = true;
-            self.check_updates(false);
-        }
         let t = self.text();
         let p = Palette::for_theme(self.prefs.theme);
         self.shortcuts(ctx);
