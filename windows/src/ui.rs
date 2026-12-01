@@ -775,6 +775,10 @@ impl WifiApp {
                                 }
                             });
                         ui.checkbox(&mut self.prefs.reduced_motion, t.get("reduced_motion"));
+                        ui.checkbox(
+                            &mut self.prefs.show_splash_on_launch,
+                            t.get("show_splash_on_launch"),
+                        );
                         ui.separator();
                         ui.heading(t.get("updates"));
                         ui.label(format!(
@@ -1206,5 +1210,87 @@ impl WifiApp {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workers::EventSink;
+    use egui::{
+        Event, RawInput, Rect,
+        accesskit::{Action, ActionRequest, Role},
+    };
+    use std::{fs, sync::mpsc};
+    use wifi_map::preferences::Preferences;
+
+    #[test]
+    fn splash_checkbox_saves_both_values_for_the_next_start() {
+        let directory = std::env::temp_dir().join(format!(
+            "wifimap-splash-{}-{}",
+            std::process::id(),
+            unix_ms()
+        ));
+        let path = directory.join("preferences.json");
+        let original = Preferences {
+            theme: Theme::Dark,
+            reduced_motion: true,
+            check_updates_on_startup: false,
+            ..Preferences::default()
+        };
+        original.save(&path).unwrap();
+        let input = |events| RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 860.0))),
+            events,
+            ..RawInput::default()
+        };
+
+        for enabled in [false, true] {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let (sender, receiver) = mpsc::channel();
+            let mut app = WifiApp::with_preferences(
+                ctx.clone(),
+                receiver,
+                EventSink::new(sender, || {}),
+                None,
+                Preferences::load(&path).unwrap(),
+                path.clone(),
+                None,
+            );
+            assert_ne!(app.prefs.show_splash_on_launch, enabled);
+            app.settings = true;
+            let target = (0..3)
+                .find_map(|_| {
+                    ctx.run(input(vec![]), |ctx| app.ui(ctx))
+                        .platform_output
+                        .accesskit_update?
+                        .nodes
+                        .into_iter()
+                        .find(|(_, node)| {
+                            node.role() == Role::CheckBox
+                                && node.label() == Some("Show splash screen on launch")
+                        })
+                        .map(|(id, _)| id)
+                })
+                .expect("Settings exposes the launch splash checkbox");
+            let _ = ctx.run(
+                input(vec![Event::AccessKitActionRequest(ActionRequest {
+                    action: Action::Click,
+                    target,
+                    data: None,
+                })]),
+                |ctx| app.ui(ctx),
+            );
+            assert_eq!(
+                Preferences::load(&path).unwrap(),
+                Preferences {
+                    show_splash_on_launch: enabled,
+                    ..original.clone()
+                }
+            );
+        }
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(directory).unwrap();
     }
 }

@@ -65,6 +65,10 @@ impl From<egui_winit::accesskit_winit::Event> for Event {
 #[derive(Default)]
 struct Statistics {
     layouts: u64,
+    splash_frames: u64,
+    input_repaints: u64,
+    cursor_repaints: u64,
+    timer_repaints: u64,
     rasters: u64,
     presents: u64,
     layout_us: u128,
@@ -133,6 +137,7 @@ impl Host {
             let _ = proxy.send_event(Event::Wake);
         });
         let mut app = WifiApp::new(ctx.clone(), receiver, sink, self.initial.take());
+        self.opening_at_launch &= app.prefs.show_splash_on_launch;
         if let Some(path) = &self.update_failed {
             app.status = Some(wifi_map::error::AppError::detail(
                 "update_install",
@@ -246,6 +251,7 @@ impl Host {
                 }
             });
             self.stats.layouts += 1;
+            self.stats.splash_frames += u64::from(self.opening_at_launch);
             self.stats.layout_us += layout.elapsed().as_micros();
             state
                 .input
@@ -346,6 +352,9 @@ impl ApplicationHandler<Event> for Host {
         if let Some(state) = &mut self.state {
             let response = state.input.on_window_event(&state.window, &event);
             if response.repaint {
+                self.stats.input_repaints += 1;
+                self.stats.cursor_repaints +=
+                    u64::from(matches!(event, WindowEvent::CursorMoved { .. }));
                 state.schedule.invalidate();
             }
         }
@@ -375,6 +384,12 @@ impl ApplicationHandler<Event> for Host {
                     self.stats.rasters,
                     self.stats.presents,
                     state.window.is_minimized().unwrap_or(false),
+                ));
+                self.samples.push(format!(
+                    "causes_{name}=inputs:{},cursor:{},timers:{}",
+                    self.stats.input_repaints,
+                    self.stats.cursor_repaints,
+                    self.stats.timer_repaints,
                 ));
                 match step {
                     Probe::Minimize => {
@@ -411,7 +426,15 @@ impl ApplicationHandler<Event> for Host {
     }
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if let Some(state) = &mut self.state {
-            if state.schedule.take_due(Instant::now()) {
+            let now = Instant::now();
+            if state
+                .schedule
+                .deadline()
+                .is_some_and(|deadline| deadline <= now)
+            {
+                self.stats.timer_repaints += 1;
+            }
+            if state.schedule.take_due(now) {
                 state.window.request_redraw();
             }
             event_loop.set_control_flow(
@@ -444,6 +467,7 @@ impl ApplicationHandler<Event> for Host {
             );
             use std::fmt::Write as _;
             let _ = writeln!(data, "activations={}", self.activations);
+            let _ = writeln!(data, "splash_frames={}", self.stats.splash_frames);
             let _ = writeln!(
                 data,
                 "project_loaded={}",

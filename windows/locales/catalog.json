@@ -75,6 +75,7 @@
 "light":["Light","Светлая","Clair","Hell","Claro","Chiaro"],
 "dark":["Dark","Тёмная","Sombre","Dunkel","Oscuro","Scuro"],
 "reduced_motion":["Reduce motion","Уменьшить анимацию","Réduire les animations","Bewegung reduzieren","Reducir movimiento","Riduci animazioni"],
+"show_splash_on_launch":["Show splash screen on launch","Показывать заставку при запуске","Afficher l’écran de démarrage au lancement","Startbildschirm beim Öffnen anzeigen","Mostrar la pantalla de inicio al abrir","Mostra la schermata iniziale all’avvio"],
 "updates":["Updates","Обновления","Mises à jour","Updates","Actualizaciones","Aggiornamenti"],
 "installed_version":["Installed version","Установленная версия","Version installée","Installierte Version","Versión instalada","Versione installata"],
 "startup_check":["Check for updates on startup","Проверять обновления при запуске","Vérifier les mises à jour au démarrage","Beim Start nach Updates suchen","Buscar actualizaciones al iniciar","Cerca aggiornamenti all’avvio"],

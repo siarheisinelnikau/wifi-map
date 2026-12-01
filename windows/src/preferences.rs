@@ -15,6 +15,7 @@ pub struct Preferences {
     pub language: String,
     pub theme: Theme,
     pub reduced_motion: bool,
+    pub show_splash_on_launch: bool,
     pub check_updates_on_startup: bool,
 }
 impl Default for Preferences {
@@ -23,6 +24,7 @@ impl Default for Preferences {
             language: "en".into(),
             theme: Theme::Light,
             reduced_motion: false,
+            show_splash_on_launch: true,
             check_updates_on_startup: true,
         }
     }
@@ -56,11 +58,25 @@ mod tests {
             language: "fr".into(),
             theme: Theme::Dark,
             reduced_motion: true,
+            show_splash_on_launch: false,
             check_updates_on_startup: false,
         };
         let bytes = serde_json::to_vec(&p).unwrap();
         let q: Preferences = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(p, q);
         assert!(Preferences::default().check_updates_on_startup);
+    }
+
+    #[test]
+    fn existing_preferences_keep_the_launch_splash_enabled() {
+        let prefs: Preferences = serde_json::from_str(
+            r#"{"language":"fr","theme":"Dark","reduced_motion":true,"check_updates_on_startup":false}"#,
+        )
+        .unwrap();
+        assert!(prefs.show_splash_on_launch);
+        assert_eq!(prefs.language, "fr");
+        assert_eq!(prefs.theme, Theme::Dark);
+        assert!(prefs.reduced_motion);
+        assert!(!prefs.check_updates_on_startup);
     }
 }

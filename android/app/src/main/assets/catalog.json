@@ -607,6 +607,14 @@
     "Reducir movimiento",
     "Riduci animazioni"
   ],
+  "show_splash_on_launch": [
+    "Show splash screen on launch",
+    "Показывать заставку при запуске",
+    "Afficher l’écran de démarrage au lancement",
+    "Startbildschirm beim Öffnen anzeigen",
+    "Mostrar la pantalla de inicio al abrir",
+    "Mostra la schermata iniziale all’avvio"
+  ],
   "updates": [
     "Updates",
     "Обновления",
