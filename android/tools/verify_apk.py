@@ -28,7 +28,11 @@ def output(command):
 badging = output([aapt, 'dump', 'badging', args.apk])
 package = re.search(r"package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", badging)
 assert package and package[1] in ('com.siarheisinelnikau.wifimap', 'com.siarheisinelnikau.wifimap.debug'), 'Wrong package'
-assert package.groups()[1:] == ('2', '0.2.0'), 'Wrong version'
+root = Path(__file__).resolve().parents[1]
+build_config = (root/'app/build.gradle.kts').read_text(encoding='utf-8')
+expected_code = re.search(r'(?m)^\s*versionCode\s*=\s*(\d+)\s*$', build_config)[1]
+expected_name = re.search(r'(?m)^\s*versionName\s*=\s*"(\d+\.\d+\.\d+)"\s*$', build_config)[1]
+assert package.groups()[1:] == (expected_code, expected_name), 'Wrong version'
 assert "minSdkVersion:'26'" in badging and "targetSdkVersion:'35'" in badging, 'Wrong supported SDK range'
 assert "launchable-activity: name='com.siarheisinelnikau.wifimap.presentation.MainActivity'" in badging, 'Missing launcher'
 permissions = set(re.findall(r"uses-permission: name='([^']+)'", badging))
@@ -37,7 +41,11 @@ assert 'android.permission.ACCESS_BACKGROUND_LOCATION' not in permissions, 'Unex
 icon = re.search(r"application: label='WifiMap' icon='([^']+)'", badging)
 assert icon, 'Missing WifiMap launcher icon'
 icon_tree = output([aapt, 'dump', 'xmltree', args.apk, '--file', icon[1]])
-assert 'vector' in icon_tree and icon_tree.count('pathData') >= 4, 'Damaged vector icon'
+assert 'adaptive-icon' in icon_tree and 'foreground' in icon_tree and 'background' in icon_tree, 'Damaged adaptive icon'
+manifest_tree = output([aapt, 'dump', 'xmltree', args.apk, '--file', 'AndroidManifest.xml'])
+resources = output([aapt, 'dump', 'resources', args.apk])
+starting_theme = re.search(r'resource (0x[\da-f]+) style/Theme.WifiMap.Starting\b', resources)
+assert starting_theme and starting_theme[1] in manifest_tree, 'Missing launcher starting theme'
 
 def dex_classes(data):
     assert data[:4] == b'dex\n', 'Invalid DEX'
@@ -56,10 +64,11 @@ def dex_classes(data):
 
 with zipfile.ZipFile(args.apk) as archive:
     assert len(archive.namelist()) == len(set(archive.namelist())), 'Duplicate APK entries'
+    assert archive.getinfo('resources.arsc').compress_type == zipfile.ZIP_STORED, 'Android 11+ requires a stored resource table'
     assert icon[1] in archive.namelist()
     catalog = json.loads(archive.read('assets/catalog.json'))
     assert len(catalog) >= 176 and all(len(row) == 6 and all(isinstance(t, str) and t.strip() for t in row) for row in catalog.values()), 'Incomplete localization'
-    assert b'MIT License' in archive.read('assets/LICENSE.txt')
+    assert archive.read('assets/LICENSE.txt') == (root/'LICENSE').read_bytes(), 'Wrong project license'
     notices = archive.read('assets/THIRD_PARTY_NOTICES.txt')
     assert b'Apache License' in notices and b'kotlinx-coroutines' in notices, 'Missing dependency notices'
     definitions = set()
@@ -77,6 +86,8 @@ with zipfile.ZipFile(args.apk) as archive:
     }
     assert {'L'+name+';' for name in required} <= definitions, 'Missing application or runtime classes'
 
+zipalign = tools/('zipalign.exe' if os.name == 'nt' else 'zipalign')
+output([zipalign, '-c', '4', args.apk])
 signature = output([java, '-Xmx512m', '-XX:ActiveProcessorCount=2', '-jar', tools/'lib/apksigner.jar', 'verify', '--verbose', args.apk])
 assert 'Verified using v2 scheme (APK Signature Scheme v2): true' in signature, 'APK v2 signature did not verify'
 print(json.dumps({'artifact':args.apk.name, 'package':package[1], 'version':package[3], 'bytes':args.apk.stat().st_size, 'sha256':hashlib.sha256(args.apk.read_bytes()).hexdigest(), 'defined_classes':len(definitions), 'translations':len(catalog), 'signature':'APK v2 verified', 'scope':'Static archive, resources, manifest, DEX and signature checks. No application, emulator, device, scan or installer was started.'}, indent=2))

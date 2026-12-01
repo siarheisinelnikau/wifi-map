@@ -18,6 +18,8 @@ parser.add_argument('--sdk', type=Path, required=True)
 parser.add_argument('--cache', type=Path, default=Path.home()/'.gradle/caches/modules-2/files-2.1')
 parser.add_argument('--test-only', action='store_true')
 parser.add_argument('--d8-jar', type=Path, help='D8/R8 8.6.17 or newer; defaults to installed SDK build tools 36')
+parser.add_argument('--debug-keystore', type=Path, help='Reuse an existing debug signing identity')
+parser.add_argument('--runtime-lock', type=Path, help='Reuse a verified runtime-dependencies.json from this project when Maven metadata is unavailable')
 args = parser.parse_args()
 OUT = ROOT/'build/offline'
 if OUT.exists():
@@ -221,7 +223,24 @@ runtime_pins[('org.jetbrains.kotlinx','kotlinx-coroutines-core-jvm')] = '1.10.2'
 for artifact in ['lifecycle-common','lifecycle-runtime','lifecycle-viewmodel','lifecycle-viewmodel-savedstate']:
     runtime_pins[('androidx.lifecycle', artifact)] = '2.6.2'
 runtime_pins.update({('androidx.annotation','annotation-experimental'):'1.4.1', ('androidx.collection','collection'):'1.1.0', ('androidx.concurrent','concurrent-futures'):'1.2.0', ('androidx.profileinstaller','profileinstaller'):'1.4.1', ('androidx.startup','startup-runtime'):'1.2.0'})
-runtime_artifacts = resolve(runtime_roots,runtime_pins)
+if args.runtime_lock:
+    runtime_artifacts = []
+    for record in json.loads(args.runtime_lock.read_text(encoding='utf-8')):
+        group, artifact, version, kind = (record[key] for key in ('group', 'name', 'version', 'type'))
+        if kind not in ('aar', 'jar') or any(not re.fullmatch(r'[A-Za-z0-9._-]+', value) or value in ('.', '..') for value in (group, artifact, version)):
+            raise SystemExit('Invalid runtime lock entry')
+        binary = cached(group, artifact, version, kind)
+        if hashlib.sha256(binary.read_bytes()).hexdigest() != record['sha256']:
+            raise SystemExit(f'Runtime lock checksum mismatch: {group}:{artifact}:{version}')
+        runtime_artifacts.append((group, artifact, version, kind, binary))
+    locked_versions = {(group, artifact): version for group, artifact, version, _, _ in runtime_artifacts}
+    for group, artifact, version in runtime_roots:
+        # The multiplatform annotation metadata resolves to its JVM binary.
+        name = 'annotation-jvm' if (group, artifact) == ('androidx.annotation', 'annotation') else artifact
+        if locked_versions.get((group, name)) != version:
+            raise SystemExit(f'Runtime lock lacks {group}:{artifact}:{version}')
+else:
+    runtime_artifacts = resolve(runtime_roots,runtime_pins)
 runtime_jars, libraries = unpack(runtime_artifacts,'runtime')
 sdk = args.sdk.resolve()
 android_jar = sdk/'platforms/android-35/android.jar'
@@ -262,9 +281,13 @@ if len(apache)!=2:
 notices.extend(['','AndroidX, Kotlin and Gson are distributed under Apache License 2.0.','Copyright notices supplied by their Maven metadata and archives are retained below.','',gradle_license.read_text(encoding='utf-8')])
 for references,content in legal.values():
     notices.extend(['','='*72,', '.join(references),'',content])
-(ROOT/'app/src/main/assets/THIRD_PARTY_NOTICES.txt').write_text('\n'.join(notices)+'\n',encoding='utf-8')
+if not args.runtime_lock:
+    (ROOT/'app/src/main/assets/THIRD_PARTY_NOTICES.txt').write_text('\n'.join(notices)+'\n',encoding='utf-8')
 
 manifest = ET.parse(ROOT/'app/src/main/AndroidManifest.xml')
+build_config = (ROOT/'app/build.gradle.kts').read_text(encoding='utf-8')
+version_code = re.search(r'(?m)^\s*versionCode\s*=\s*(\d+)\s*$', build_config)[1]
+version_name = re.search(r'(?m)^\s*versionName\s*=\s*"(\d+\.\d+\.\d+)"\s*$', build_config)[1]
 base_package = 'com.siarheisinelnikau.wifimap'
 application_id = base_package+'.debug'
 ANDROID='{http://schemas.android.com/apk/res/android}'
@@ -303,7 +326,7 @@ run([build_tools/'aapt2.exe','compile','--dir',ROOT/'app/src/main/res','-o',app_
 generated=OUT/'generated'
 generated.mkdir(exist_ok=True)
 resource_apk=OUT/'resources.ap_'
-command=[build_tools/'aapt2.exe','link','-I',android_jar,'--manifest',manifest_path,'--java',generated,'--custom-package',base_package,'--rename-manifest-package',application_id,'--min-sdk-version','26','--target-sdk-version','35','--version-code','2','--version-name','0.2.0','--auto-add-overlay','-A',ROOT/'app/src/main/assets','-o',resource_apk]
+command=[build_tools/'aapt2.exe','link','-I',android_jar,'--manifest',manifest_path,'--java',generated,'--custom-package',base_package,'--rename-manifest-package',application_id,'--min-sdk-version','26','--target-sdk-version','35','--version-code',version_code,'--version-name',version_name,'--auto-add-overlay','-A',ROOT/'app/src/main/assets','-o',resource_apk]
 if namespaces:
     command+=['--extra-packages',':'.join(sorted(namespaces))]
 for resource in [*resources,app_resources]:
@@ -311,7 +334,7 @@ for resource in [*resources,app_resources]:
 run(command)
 config=generated/Path(*base_package.split('.'))/'BuildConfig.java'
 config.parent.mkdir(parents=True,exist_ok=True)
-config.write_text(f'package {base_package}; public final class BuildConfig {{ public static final boolean DEBUG=true; public static final String APPLICATION_ID="{application_id}"; public static final String VERSION_NAME="0.2.0"; public static final int VERSION_CODE=2; }}',encoding='utf-8')
+config.write_text(f'package {base_package}; public final class BuildConfig {{ public static final boolean DEBUG=true; public static final String APPLICATION_ID="{application_id}"; public static final String VERSION_NAME="{version_name}"; public static final int VERSION_CODE={version_code}; }}',encoding='utf-8')
 java_classes=OUT/'java-classes'
 java_classes.mkdir(exist_ok=True)
 java_response=OUT/'java.args'
@@ -334,7 +357,8 @@ with zipfile.ZipFile(unsigned,'w',zipfile.ZIP_DEFLATED) as output:
         with zipfile.ZipFile(source) as archive:
             for name in archive.namelist():
                 if not name.endswith('/'):
-                    output.writestr(name,archive.read(name))
+                    compression = zipfile.ZIP_STORED if name == 'resources.arsc' else zipfile.ZIP_DEFLATED
+                    output.writestr(name, archive.read(name), compress_type=compression)
     seen=set(output.namelist())
     for jar in runtime_jars:
         with zipfile.ZipFile(jar) as archive:
@@ -343,13 +367,15 @@ with zipfile.ZipFile(unsigned,'w',zipfile.ZIP_DEFLATED) as output:
                     output.writestr(name,archive.read(name));seen.add(name)
 aligned=OUT/'aligned.apk'
 run([build_tools/'zipalign.exe','-f','4',unsigned,aligned])
-keystore=ROOT/'.gradle-user/debug.keystore'
+keystore=args.debug_keystore or ROOT/'.gradle-user/debug.keystore'
+if args.debug_keystore and not keystore.is_file():
+    raise SystemExit('The specified debug keystore does not exist.')
 if not keystore.exists():
     keystore.parent.mkdir(exist_ok=True)
     run([args.java_home/'bin/keytool.exe','-genkeypair','-keystore',keystore,'-storepass','android','-keypass','android','-alias','androiddebugkey','-dname','CN=Android Debug,O=Android,C=US','-keyalg','RSA','-keysize','2048','-validity','10000','-noprompt'])
 distribution=ROOT/'dist'
 distribution.mkdir(exist_ok=True)
-apk=distribution/'WifiMap-v0.2.0-debug.apk'
+apk=distribution/f'WifiMap-v{version_name}-debug.apk'
 run([JAVA,'-Xmx512m','-jar',build_tools/'lib/apksigner.jar','sign','--ks',keystore,'--ks-key-alias','androiddebugkey','--ks-pass','pass:android','--key-pass','pass:android','--out',apk,aligned])
 run([JAVA,'-jar',build_tools/'lib/apksigner.jar','verify','--verbose',apk])
 (distribution/(apk.name+'.sha256')).write_text(hashlib.sha256(apk.read_bytes()).hexdigest()+'  '+apk.name+'\n',encoding='ascii')

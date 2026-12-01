@@ -1176,12 +1176,12 @@
     "Licenze"
   ],
   "licenses_detail": [
-    "This executable includes WifiMap’s MIT license and all dependency notices.",
-    "Этот EXE содержит лицензию MIT WifiMap и уведомления о лицензиях всех зависимостей.",
-    "Cet exécutable contient la licence MIT de WifiMap et les mentions de toutes les dépendances.",
-    "Diese EXE enthält WifiMaps MIT-Lizenz und alle Abhängigkeitshinweise.",
-    "Este ejecutable incluye la licencia MIT de WifiMap y los avisos de todas las dependencias.",
-    "L’eseguibile include la licenza MIT di WifiMap e gli avvisi di tutte le dipendenze."
+    "WifiMap includes the GPL-3.0 license and third-party notices.",
+    "WifiMap включает лицензию GPL-3.0 и уведомления о сторонних компонентах.",
+    "WifiMap inclut la licence GPL-3.0 et les mentions des composants tiers.",
+    "WifiMap enthält die GPL-3.0-Lizenz und Hinweise zu Drittkomponenten.",
+    "WifiMap incluye la licencia GPL-3.0 y los avisos de terceros.",
+    "WifiMap include la licenza GPL-3.0 e gli avvisi di terze parti."
   ],
   "licenses_save": [
     "Save license notices…",

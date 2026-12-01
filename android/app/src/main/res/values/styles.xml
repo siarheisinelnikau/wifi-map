@@ -1,10 +1,15 @@
 <resources>
+    <color name="brand_tile">#123640</color>
+    <color name="workspace_background">#EFF4F5</color>
     <style name="Theme.WifiMap" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#0B736F</item>
+        <item name="android:colorAccent">#356979</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowBackground">#EFF4F5</item>
+        <item name="android:windowBackground">@color/workspace_background</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
+    </style>
+    <style name="Theme.WifiMap.Starting" parent="Theme.WifiMap">
+        <item name="android:windowBackground">@drawable/start_background</item>
     </style>
 </resources>

@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.WifiMap.Starting" parent="Theme.WifiMap">
+        <item name="android:windowSplashScreenBackground">@color/workspace_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_wifimap_glyph</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/brand_tile</item>
+    </style>
+</resources>

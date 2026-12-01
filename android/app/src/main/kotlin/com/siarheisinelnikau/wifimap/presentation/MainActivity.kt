@@ -18,6 +18,7 @@ import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.*
 import com.siarheisinelnikau.wifimap.BuildConfig
+import com.siarheisinelnikau.wifimap.R
 import com.siarheisinelnikau.wifimap.data.*
 import com.siarheisinelnikau.wifimap.domain.*
 import com.siarheisinelnikau.wifimap.platform.AndroidWifiScanner
@@ -44,6 +45,7 @@ class MainActivity : ComponentActivity() {
     private val noticesCreator = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { result(it) }
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { model.permissionResult(model.scanner.permissionGranted()) }
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.Theme_WifiMap)
         super.onCreate(savedInstanceState)
         model = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T = SurveyViewModel(ProjectStore(applicationContext), AndroidWifiScanner(applicationContext), Preferences(applicationContext), AndroidUpdater(applicationContext)) as T
@@ -68,7 +70,7 @@ class MainActivity : ComponentActivity() {
     private fun border(fill: Int) = GradientDrawable().also { it.setColor(fill); it.cornerRadius = dp(8).toFloat(); it.setStroke(dp(1), palette.border) }
     private fun button(key: String, primary: Boolean = false, edit: Boolean = true, action: () -> Unit): Button = Button(this).also {
         it.text = text[key]; it.isAllCaps = false; it.textSize = 14f; it.minimumHeight = dp(48); it.minHeight = dp(48)
-        it.setTextColor(if (primary) Color.WHITE else palette.text); it.background = border(if (primary) 0xff0b736f.toInt() else palette.surface)
+        it.setTextColor(if (primary) Color.WHITE else palette.text); it.background = border(if (primary) Palette.primaryFill else palette.surface)
         it.setPadding(dp(12), dp(4), dp(12), dp(4)); it.setOnClickListener { action() }; it.tooltipText = text[key]
         if (edit) editButtons.add(it)
     }
@@ -83,10 +85,30 @@ class MainActivity : ComponentActivity() {
             @Suppress("DEPRECATION") val bars = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.systemBars()).let { intArrayOf(it.left,it.top,it.right,it.bottom) } else intArrayOf(insets.systemWindowInsetLeft,insets.systemWindowInsetTop,insets.systemWindowInsetRight,insets.systemWindowInsetBottom)
             view.setPadding(dp(8)+bars[0],bars[1],dp(8)+bars[2],bars[3]); insets
         }
-        heading = label("WifiMap", 22f).also { it.setTypeface(null, android.graphics.Typeface.BOLD); it.contentDescription = text["plan_name"]; it.setOnClickListener { if (model.state.value.busy == null) nameDialog() } }; root.addView(heading)
+        val header = row().also { it.setPadding(dp(8), dp(6), dp(8), dp(6)) }
+        val mark = ImageView(this).also {
+            it.setImageResource(R.drawable.ic_wifimap)
+            it.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        header.addView(mark, LinearLayout.LayoutParams(dp(36), dp(36)))
+        heading = label("", 20f).also {
+            it.setTypeface(null, android.graphics.Typeface.BOLD)
+            it.isSingleLine = true
+            it.ellipsize = android.text.TextUtils.TruncateAt.END
+            it.gravity = Gravity.CENTER_VERTICAL
+            it.setOnClickListener { if (model.state.value.busy == null) nameDialog() }
+        }
+        header.addView(heading, LinearLayout.LayoutParams(0, dp(48), 1f))
+        settingsButton = button("settings", edit = false) { showSettings() }
+        settingsButton.maxWidth = dp(160)
+        header.addView(settingsButton)
+        root.addView(header)
         val actions = row()
-        actions.addView(button("open") { model.navigate(Navigation.Open) }); actions.addView(button("import") { model.navigate(Navigation.Import) }); actions.addView(button("save") { model.pick(FileAction.Save) })
-        actions.addView(button("android_more") { more(actions) }); settingsButton = button("settings", edit = false) { showSettings() }; actions.addView(settingsButton); scrollRow(root, actions)
+        actions.addView(button("import", primary = true) { model.navigate(Navigation.Import) })
+        actions.addView(button("open") { model.navigate(Navigation.Open) })
+        actions.addView(button("save") { model.pick(FileAction.Save) })
+        actions.addView(button("android_more") { more(actions) })
+        scrollRow(root, actions)
         val surveys = row(); survey = Spinner(this); surveys.addView(survey, LinearLayout.LayoutParams(0, dp(48), 1f)); editButtons.add(survey)
         surveys.addView(button("android_add") { nameDialog(true) }); compare = CheckBox(this).also { it.text = text["android_compare"]; it.setTextColor(palette.text); it.setOnCheckedChangeListener { _, checked -> if (!rendering) { if (checked) chooseBaseline() else model.compare(false, model.state.value.baselineId) } } }; surveys.addView(compare); editButtons.add(compare); root.addView(surveys)
         val network = row(); ap = Spinner(this); network.addView(ap, LinearLayout.LayoutParams(0, dp(48), 1f)); editButtons.add(ap); network.addView(button("scan") { model.scan(false) }); root.addView(network)
@@ -117,7 +139,9 @@ class MainActivity : ComponentActivity() {
     private fun render(state:SurveyState){
         if(!::root.isInitialized||appearance?.language!=state.preferences.language||appearance?.dark!=state.preferences.dark)rebuild(state)
         rendering=true
-        heading.setChanged("WifiMap · "+state.project.name.ifBlank{text["untitled"]}+if(state.dirty)" *" else "")
+        val projectName = state.project.name.ifBlank { text["untitled"] }
+        heading.setChanged(projectName + if (state.dirty) " *" else "")
+        heading.contentDescription = text["plan_name"] + " · " + projectName
         spinner(survey,state.project.surveys.mapIndexed{i,s->s.name.ifBlank{text["survey"]+" "+(i+1)}},state.project.surveys.indexOfFirst{it.id==state.surveyId})
         val aps=state.aps;spinner(ap,if(aps.isEmpty())listOf(text["select_ap"])else aps.map{it.ssidLabel()+" · "+bssidLabel(it.bssid)},aps.indexOfFirst{it.bssid==state.ap}.coerceAtLeast(0))
         compare.isChecked=state.compare;compare.isEnabled=state.busy==null&&state.project.surveys.size>1
