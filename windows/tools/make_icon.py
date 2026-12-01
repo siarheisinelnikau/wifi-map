@@ -7,6 +7,11 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 
 def png(size):
+    def segment(u, v, ax, ay, bx, by):
+        length = (bx-ax)**2 + (by-ay)**2
+        t = min(1, max(0, ((u-ax)*(bx-ax) + (v-ay)*(by-ay)) / length))
+        return math.hypot(u-(ax+t*(bx-ax)), v-(ay+t*(by-ay)))
+
     rows = []
     for y in range(size):
         row = bytearray()
@@ -15,20 +20,27 @@ def png(size):
             for sy in range(4):
                 for sx in range(4):
                     u, v = (x+(sx+.5)/4)/size, (y+(sy+.5)/4)/size
-                    dx, dy = max(abs(u-.5)-.33, 0), max(abs(v-.5)-.33, 0)
-                    if dx*dx+dy*dy > .12*.12:
+                    dx, dy = max(abs(u-.5)-.31, 0), max(abs(v-.5)-.31, 0)
+                    if dx*dx+dy*dy > .16*.16:
                         colors.append((0,0,0,0)); continue
-                    color = (22,62,77,255)
-                    # A square apartment corner, doorway, and radio rings.
-                    if (.21 < u < .27 and .24 < v < .78) or (.21 < u < .76 and .72 < v < .78) or (.21 < u < .45 and .24 < v < .30):
-                        color = (238,247,244,255)
-                    r = math.hypot(u-.62,v-.56)
-                    if v < .56 and u > .33 and (abs(r-.15)<.027 or abs(r-.30)<.027):
-                        color = (87,216,187,255)
-                    if math.hypot(u-.62,v-.57) < .043:
-                        color = (248,203,107,255)
+                    color = (18, 54, 64, 255)
+                    # The same plan outline, arcs and origin used by Android.
+                    plan = ((.24,.27,.43,.27), (.24,.27,.24,.75), (.24,.75,.73,.75), (.73,.75,.73,.66))
+                    if any(segment(u, v, *edge) < .037 for edge in plan):
+                        color = (240, 249, 246, 255)
+                    angle = math.atan2(v-.595, u-.615)
+                    r = math.hypot(u-.615, v-.595)
+                    if -2.34 < angle < -.80 and any(abs(r-radius) < .036 for radius in (.16, .29)):
+                        color = (130, 185, 206, 255)
+                    if math.hypot(u-.615,v-.602) < .052:
+                        color = (226, 185, 119, 255)
                     colors.append(color)
-            row.extend(round(sum(c[i] for c in colors)/16) for i in range(4))
+            covered = [c for c in colors if c[3]]
+            if covered:
+                row.extend([round(sum(c[i] for c in covered)/len(covered)) for i in range(3)])
+                row.append(round(255*len(covered)/16))
+            else:
+                row.extend((0, 0, 0, 0))
         rows.append(b'\0'+row)
     def chunk(name, data):
         return struct.pack('>I',len(data))+name+data+struct.pack('>I',zlib.crc32(name+data)&0xffffffff)

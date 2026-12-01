@@ -73,7 +73,8 @@ manifest = leaf(resource_ids(24)[0][1])
 assert b'asInvoker' in manifest and b'PerMonitorV2' in manifest, 'Missing DPI/no-elevation manifest'
 version = leaf(resource_ids(16)[0][1])
 assert 'WifiMap'.encode('utf-16le') in version, 'Missing product identity'
-assert b'WifiMap third-party notices' in data and b'MIT License' in data, 'Missing embedded license notices'
+license_text = (Path(__file__).resolve().parents[1]/'LICENSE').read_bytes().strip()
+assert b'WifiMap third-party notices' in data and license_text in data, 'Missing embedded license notices'
 imports = []
 at = offset(u32(optional+112+8))
 for _ in range(512):

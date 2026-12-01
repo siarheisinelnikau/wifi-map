@@ -1,6 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod app;
+mod appearance;
 mod host;
+#[cfg(windows)]
+mod instance;
+mod render;
 mod ui;
 mod workers;
 use std::{path::PathBuf, process::ExitCode};
@@ -18,9 +22,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
     let mut initial = None;
     let mut diagnostics = None;
+    let mut lifecycle_probe = false;
     let mut update_failed = None;
     while let Some(arg) = args.next() {
         match arg.to_str() {
+            Some("--capture") => {
+                let path = PathBuf::from(args.next().ok_or("Missing capture path")?);
+                let screen = args.next()
+                    .as_deref().and_then(std::ffi::OsStr::to_str)
+                    .and_then(render::Screen::parse)
+                    .ok_or("Choose workspace, settings or splash")?;
+                return render::capture(&path, screen);
+            }
             Some("--apply-update")=>{
                 let path=PathBuf::from(args.next().ok_or("Missing update job path")?);
                 let result=wifi_map::updates::apply_install(&path);
@@ -38,9 +51,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             Some("--open")=>initial=Some(PathBuf::from(args.next().ok_or("Missing project path")?)),
             Some("--diagnostics")=>diagnostics=Some(PathBuf::from(args.next().ok_or("Missing diagnostics output path")?)),
+            Some("--diagnostics-lifecycle") => {
+                diagnostics = Some(PathBuf::from(args.next().ok_or("Missing diagnostics output path")?));
+                lifecycle_probe = true;
+            }
             Some("--update-failed")=>update_failed=Some(PathBuf::from(args.next().ok_or("Missing update result path")?)),
-            _=>return Err("Unknown argument. Use --open PROJECT, --diagnostics PATH or --peer-server IP:PORT TOKEN.".into()),
+            _=>return Err("Unknown argument. Use --open PROJECT, --diagnostics PATH, --capture PNG SCREEN or --peer-server IP:PORT TOKEN.".into()),
         }
     }
-    host::run(initial, diagnostics, update_failed)
+    #[cfg(windows)]
+    {
+        let launch = instance::Launch {
+            open: initial.map(std::path::absolute).transpose()?,
+            update_failed: update_failed.map(std::path::absolute).transpose()?,
+        };
+        let Some(primary) = instance::acquire(&wifi_map::persistence::preferences_path(), &launch)?
+        else {
+            return Ok(());
+        };
+        host::run(
+            launch.open,
+            diagnostics,
+            launch.update_failed,
+            lifecycle_probe,
+            primary,
+        )
+    }
+    #[cfg(not(windows))]
+    host::run(initial, diagnostics, update_failed, lifecycle_probe)
 }

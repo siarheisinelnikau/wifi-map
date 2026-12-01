@@ -1,4 +1,7 @@
-use crate::app::{PendingAction, Tool, Undo, UpdateState, WifiApp};
+use crate::{
+    app::{PendingAction, Tool, Undo, UpdateState, WifiApp},
+    appearance::{self, Palette},
+};
 use egui::{Align2, Color32, FontId, RichText, Stroke, Vec2, pos2, vec2};
 use std::time::Duration;
 use wifi_map::{
@@ -10,86 +13,6 @@ use wifi_map::{
     updates,
 };
 
-#[derive(Clone, Copy)]
-pub struct Palette {
-    pub background: Color32,
-    pub surface: Color32,
-    pub text: Color32,
-    pub muted: Color32,
-    pub border: Color32,
-    pub accent: Color32,
-    pub selected: Color32,
-}
-impl Palette {
-    pub fn for_theme(theme: Theme) -> Self {
-        match theme {
-            Theme::Light => Self {
-                background: Color32::from_rgb(239, 244, 245),
-                surface: Color32::from_rgb(250, 252, 252),
-                text: Color32::from_rgb(25, 48, 62),
-                muted: Color32::from_rgb(79, 102, 113),
-                border: Color32::from_rgb(207, 220, 223),
-                accent: Color32::from_rgb(11, 115, 111),
-                selected: Color32::from_rgb(213, 239, 232),
-            },
-            Theme::Dark => Self {
-                background: Color32::from_rgb(16, 28, 37),
-                surface: Color32::from_rgb(24, 40, 50),
-                text: Color32::from_rgb(230, 240, 240),
-                muted: Color32::from_rgb(161, 183, 192),
-                border: Color32::from_rgb(59, 80, 91),
-                accent: Color32::from_rgb(54, 170, 151),
-                selected: Color32::from_rgb(31, 78, 76),
-            },
-        }
-    }
-}
-pub fn apply_style(ctx: &egui::Context, theme: Theme, reduced_motion: bool) {
-    let p = Palette::for_theme(theme);
-    let mut style = (*ctx.style()).clone();
-    style.visuals = if theme == Theme::Dark {
-        egui::Visuals::dark()
-    } else {
-        egui::Visuals::light()
-    };
-    style.visuals.panel_fill = p.surface;
-    style.visuals.window_fill = p.surface;
-    style.visuals.extreme_bg_color = p.background;
-    style.visuals.faint_bg_color = p.background;
-    style.visuals.override_text_color = Some(p.text);
-    style.visuals.weak_text_color = Some(p.muted);
-    style.visuals.text_cursor.blink = false;
-    style.visuals.selection.bg_fill = p.selected;
-    style.visuals.selection.stroke = Stroke::new(1.5_f32, p.accent);
-    style.visuals.widgets.inactive.bg_fill = p.background;
-    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.border);
-    style.visuals.widgets.hovered.bg_fill = p.selected;
-    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.5_f32, p.accent);
-    style.visuals.widgets.active.bg_fill = p.selected;
-    style.visuals.widgets.active.bg_stroke = Stroke::new(2.0_f32, p.accent);
-    style.visuals.window_corner_radius = egui::CornerRadius::same(12);
-    style.visuals.menu_corner_radius = egui::CornerRadius::same(8);
-    style.spacing.item_spacing = vec2(8.0, 9.0);
-    style.spacing.button_padding = vec2(12.0, 8.0);
-    style.spacing.interact_size = vec2(32.0, 32.0);
-    style
-        .text_styles
-        .insert(egui::TextStyle::Heading, FontId::proportional(24.0));
-    style
-        .text_styles
-        .insert(egui::TextStyle::Body, FontId::proportional(15.0));
-    style
-        .text_styles
-        .insert(egui::TextStyle::Button, FontId::proportional(14.0));
-    style
-        .text_styles
-        .insert(egui::TextStyle::Small, FontId::proportional(13.0));
-    style
-        .text_styles
-        .insert(egui::TextStyle::Monospace, FontId::monospace(13.0));
-    style.animation_time = if reduced_motion { 0.0 } else { 0.14 };
-    ctx.set_style(style);
-}
 fn section(ui: &mut egui::Ui, text: &str, p: Palette) {
     ui.add_space(6.0);
     ui.label(RichText::new(text).size(12.0).strong().color(p.muted));
@@ -104,6 +27,7 @@ fn survey_name(project: &Project, index: usize, t: Text) -> String {
 impl WifiApp {
     pub fn ui(&mut self, ctx: &egui::Context) {
         self.drain_events(ctx);
+        self.open_queued_launch();
         if !self.startup_check {
             self.startup_check = true;
             self.check_updates(false);
@@ -119,8 +43,8 @@ impl WifiApp {
             )
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
+                    appearance::logo(ui, 30.0);
                     ui.label(RichText::new("WifiMap").size(25.0).strong());
-                    ui.label(RichText::new(t.get("tagline")).color(p.muted));
                     if self.project.demo {
                         ui.label(
                             RichText::new(t.get("demo_badge"))
@@ -141,14 +65,9 @@ impl WifiApp {
                         if ui.button(t.get("save")).clicked() {
                             self.save(false);
                         }
-                        ui.menu_button("▾", |ui| {
-                            if ui.button(t.get("save_as")).clicked() {
-                                self.save(true);
-                                ui.close();
-                            }
-                        })
-                        .response
-                        .on_hover_text(t.get("save_as"));
+                        if ui.button(t.get("save_as")).clicked() {
+                            self.save(true);
+                        }
                         ui.separator();
                         if ui
                             .button(t.get("import"))
@@ -280,17 +199,27 @@ impl WifiApp {
                     && self.point.is_none()
                     && self.tool == Tool::Point
                 {
-                    ui.add_space(8.0);
-                    ui.heading(t.get("welcome"));
-                    ui.label(t.get("welcome_detail"));
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.button(t.get("import")).clicked() {
-                            self.request_action(PendingAction::Import);
-                        }
-                        if ui.button(t.get("demo")).clicked() {
-                            self.request_action(PendingAction::Demo);
-                        }
-                    });
+                    egui::Frame::new()
+                        .fill(p.surface)
+                        .stroke(Stroke::new(1.0, p.border))
+                        .corner_radius(10)
+                        .inner_margin(16)
+                        .show(ui, |ui| {
+                            ui.heading(t.get("welcome"));
+                            ui.colored_label(p.muted, t.get("welcome_detail"));
+                            ui.horizontal_wrapped(|ui| {
+                                let import = egui::Button::new(
+                                    RichText::new(t.get("import")).color(Color32::WHITE),
+                                )
+                                .fill(appearance::PRIMARY_FILL);
+                                if ui.add(import).clicked() {
+                                    self.request_action(PendingAction::Import);
+                                }
+                                if ui.button(t.get("demo")).clicked() {
+                                    self.request_action(PendingAction::Demo);
+                                }
+                            });
+                        });
                     ui.add_space(8.0);
                 }
                 match self.tool {
@@ -930,7 +859,7 @@ impl WifiApp {
                                 .color(p.muted),
                         );
                         ui.separator();
-                        ui.label("WifiMap · MIT · Windows 10/11 x64");
+                        ui.label("WifiMap · GPL-3.0 · Windows 10/11 x64");
                         ui.collapsing(t.get("licenses"), |ui| {
                             ui.label(t.get("licenses_detail"));
                             if ui
@@ -947,7 +876,7 @@ impl WifiApp {
             });
         self.settings = open;
         if before != self.prefs {
-            apply_style(ctx, self.prefs.theme, self.prefs.reduced_motion);
+            appearance::apply_style(ctx, self.prefs.theme, self.prefs.reduced_motion);
             if let Err(e) = self.prefs.save(&self.prefs_path) {
                 self.status = Some(e);
             }

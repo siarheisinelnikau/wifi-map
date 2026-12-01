@@ -1,5 +1,5 @@
 use crate::workers::*;
-use std::{path::PathBuf, sync::mpsc, time::Instant};
+use std::{collections::VecDeque, path::PathBuf, sync::mpsc, time::Instant};
 use wifi_map::{
     error::AppError,
     heatmap::{Cancellation, Heatmap},
@@ -18,11 +18,12 @@ pub enum Tool {
     Scale,
     Router,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub enum PendingAction {
     New,
     Demo,
     Open,
+    OpenPath(PathBuf),
     Import,
     Close,
 }
@@ -92,6 +93,7 @@ pub struct WifiApp {
     pub receiver: mpsc::Receiver<UiEvent>,
     pub sink: EventSink,
     pub worker: HeatWorker,
+    launch_paths: VecDeque<PathBuf>,
 }
 impl WifiApp {
     pub fn new(
@@ -114,7 +116,7 @@ impl WifiApp {
         };
         Self::with_preferences(context, receiver, sink, initial, prefs, prefs_path, status)
     }
-    fn with_preferences(
+    pub fn with_preferences(
         context: egui::Context,
         receiver: mpsc::Receiver<UiEvent>,
         sink: EventSink,
@@ -178,6 +180,7 @@ impl WifiApp {
             receiver,
             sink,
             worker,
+            launch_paths: VecDeque::new(),
         };
         if let Some(path) = initial {
             app.open_path(Some(path));
@@ -265,6 +268,22 @@ impl WifiApp {
             self.perform_action(action);
         }
     }
+    pub fn can_enqueue_open(&self) -> bool {
+        // Keep enough capacity for several simultaneous file activations.
+        self.launch_paths.len() < 16
+    }
+    pub fn enqueue_open(&mut self, path: PathBuf) {
+        self.launch_paths.push_back(path);
+    }
+    pub fn open_queued_launch(&mut self) {
+        if self.busy.is_none()
+            && self.pending.is_none()
+            && !self.exit
+            && let Some(path) = self.launch_paths.pop_front()
+        {
+            self.request_action(PendingAction::OpenPath(path));
+        }
+    }
     pub fn perform_action(&mut self, action: PendingAction) {
         self.pending = None;
         self.confirming = false;
@@ -280,6 +299,7 @@ impl WifiApp {
                 self.set_project(p, None, None);
             }
             PendingAction::Open => self.open_path(None),
+            PendingAction::OpenPath(path) => self.open_path(Some(path)),
             PendingAction::Import => self.import_plan(),
         }
     }
@@ -825,6 +845,21 @@ mod tests {
         let mut o = demo_project().surveys[0].samples[0].observation.clone();
         o.source = ObservationSource::WindowsBss;
         o
+    }
+    #[test]
+    fn file_activation_waits_for_current_work_and_respects_unsaved_changes() {
+        let mut app = app();
+        let requested = PathBuf::from("another-survey.wifimap");
+        app.dirty = true;
+        app.busy = Some("working");
+        app.enqueue_open(requested.clone());
+        app.open_queued_launch();
+        assert!(app.pending.is_none());
+        app.busy = None;
+        app.open_queued_launch();
+        assert!(app.confirming);
+        assert!(matches!(app.pending, Some(PendingAction::OpenPath(path)) if path == requested));
+        assert!(app.path.is_none());
     }
     #[test]
     fn measurement_result_keeps_requested_location_identity_and_timestamp() {
