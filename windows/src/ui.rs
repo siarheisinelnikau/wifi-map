@@ -201,7 +201,7 @@ impl WifiApp {
                 {
                     egui::Frame::new()
                         .fill(p.surface)
-                        .stroke(Stroke::new(1.0, p.border))
+                        .stroke(Stroke::new(1.0_f32, p.border))
                         .corner_radius(10)
                         .inner_margin(16)
                         .show(ui, |ui| {

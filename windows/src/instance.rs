@@ -66,13 +66,11 @@ impl Launch {
     }
 
     fn decode(packet: &[u8]) -> Option<Self> {
-        if !packet.len().is_multiple_of(2) {
+        let (pairs, remainder) = packet.as_chunks::<2>();
+        if !remainder.is_empty() {
             return None;
         }
-        let units: Vec<u16> = packet
-            .chunks_exact(2)
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-            .collect();
+        let units: Vec<u16> = pairs.iter().copied().map(u16::from_le_bytes).collect();
         let mut fields = units.strip_suffix(&[0])?.split(|unit| *unit == 0);
         let path =
             |units: &[u16]| (!units.is_empty()).then(|| PathBuf::from(OsString::from_wide(units)));
