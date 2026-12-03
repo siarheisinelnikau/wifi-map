@@ -6,10 +6,12 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const REPOSITORY = 'siarheisinelnikau/wifi-map';
-const TAG = 'v0.2.0';
+const TAG = 'v0.2.5';
+const WINDOWS = `WifiMap-${TAG}.exe`;
+const ANDROID = `WifiMap-${TAG}-debug.apk`;
 const ASSETS = new Set([
-  'WifiMap-v0.2.0.exe', 'WifiMap-v0.2.0.exe.sha256',
-  'WifiMap-v0.2.0-debug.apk', 'WifiMap-v0.2.0-debug.apk.sha256',
+  WINDOWS, `${WINDOWS}.sha256`,
+  ANDROID, `${ANDROID}.sha256`,
   'LICENSE', 'WifiMap-Windows-THIRD_PARTY_NOTICES.txt',
   'WifiMap-Android-THIRD_PARTY_NOTICES.txt',
 ]);
@@ -21,7 +23,8 @@ const notFound = async request => { try { return (await request()).data; } catch
 function validateConfig(config) {
   check(config.repository === REPOSITORY && config.tag_name === TAG, 'Unexpected release target');
   check(/^[a-f0-9]{40}$/.test(config.source_commit) && config.publication_target === 'workflow_commit', 'A pinned source and workflow publication target are required');
-  check(config.name === 'WifiMap 0.2.0 Preview' && config.prerelease === true && config.draft === false && config.make_latest === 'false', 'This publisher only publishes the approved preview');
+  check(config.name === `WifiMap ${TAG.slice(1)} Preview` && config.prerelease === true && config.draft === false && config.make_latest === 'false', 'This publisher only publishes the approved preview');
+  check(/^[a-f0-9]{64}$/.test(config.android_certificate_sha256), 'An approved APK signing certificate is required');
   check(typeof config.body === 'string' && config.body.length > 1000 && config.body.includes('Preview limits'), 'Release notes are required');
   check(config.assets.length === ASSETS.size && new Set(config.assets.map(a => a.name)).size === ASSETS.size, 'Unexpected asset list');
   for (const asset of config.assets) {
@@ -77,18 +80,28 @@ async function restoreAssets(github, repo, config, output) {
     check(bytes.length === asset.size && sha256(bytes) === asset.sha256, `Asset checksum mismatch: ${asset.name}`);
     await fs.writeFile(path.join(output, asset.name), bytes);
   }
-  for (const name of ['WifiMap-v0.2.0.exe', 'WifiMap-v0.2.0-debug.apk']) {
+  for (const name of [WINDOWS, ANDROID]) {
     const asset = config.assets.find(a => a.name === name);
     const text = await fs.readFile(path.join(output, `${name}.sha256`), 'ascii');
     check(text === `${asset.sha256}  ${name}\n`, `Invalid checksum sidecar: ${name}`);
   }
 }
 
-function verifyPackages(root, output) {
+function checkCertificate(report, expected) {
+  const certificates = [...report.matchAll(/^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})\r?$/gm)];
+  check(certificates.length === 1 && certificates[0][1] === expected, 'The APK signing certificate does not match the approved identity');
+}
+
+function verifyPackages(root, output, config) {
   const python = process.platform === 'win32' ? 'python' : 'python3';
-  execFileSync(python, [path.join(root, 'windows/tools/verify_artifact.py'), path.join(output, 'WifiMap-v0.2.0.exe')], { cwd: root, stdio: 'inherit', timeout: 60_000 });
+  execFileSync(python, [path.join(root, 'windows/tools/verify_artifact.py'), path.join(output, WINDOWS)], { cwd: root, stdio: 'inherit', timeout: 60_000 });
   check(process.env.ANDROID_HOME && process.env.JAVA_HOME, 'Android SDK and Java are required for APK verification');
-  execFileSync(python, [path.join(root, 'android/tools/verify_apk.py'), path.join(output, 'WifiMap-v0.2.0-debug.apk'), '--sdk', process.env.ANDROID_HOME, '--java-home', process.env.JAVA_HOME], { cwd: root, stdio: 'inherit', timeout: 60_000 });
+  const apk = path.join(output, ANDROID);
+  execFileSync(python, [path.join(root, 'android/tools/verify_apk.py'), apk, '--sdk', process.env.ANDROID_HOME, '--java-home', process.env.JAVA_HOME], { cwd: root, stdio: 'inherit', timeout: 60_000 });
+  const java = path.join(process.env.JAVA_HOME, 'bin', process.platform === 'win32' ? 'java.exe' : 'java');
+  const apksigner = path.join(process.env.ANDROID_HOME, 'build-tools/35.0.0/lib/apksigner.jar');
+  const report = execFileSync(java, ['-jar', apksigner, 'verify', '--print-certs', apk], { encoding: 'utf8', timeout: 60_000 });
+  checkCertificate(report, config.android_certificate_sha256);
 }
 
 function matchesAsset(remote, expected) {
@@ -98,7 +111,7 @@ function matchesAsset(remote, expected) {
 module.exports = async function publish({ github, context, core, root = process.cwd(), config: suppliedConfig, verify = verifyPackages }) {
   check(`${context.repo.owner}/${context.repo.repo}` === REPOSITORY && context.ref === 'refs/heads/main', 'Publishing is restricted to the canonical main branch');
   const repo = context.repo;
-  const config = suppliedConfig || JSON.parse(await fs.readFile(path.join(root, '.github/release-v0.2.0.json'), 'utf8'));
+  const config = suppliedConfig || JSON.parse(await fs.readFile(path.join(root, `.github/release-${TAG}.json`), 'utf8'));
   validateConfig(config);
   await checkSource(github, repo, config, context.sha);
   const releases = await github.paginate(github.rest.repos.listReleases, { ...repo, per_page: 100 });
@@ -113,9 +126,9 @@ module.exports = async function publish({ github, context, core, root = process.
     }
     check(release.target_commitish === context.sha, 'An existing draft targets another publication commit');
   }
-  const output = path.join(root, 'dist/publish-v0.2.0');
+  const output = path.join(root, `dist/publish-${TAG}`);
   await restoreAssets(github, repo, config, output);
-  await verify(root, output);
+  await verify(root, output, config);
   // Tag the current workflow commit after proving that its application trees
   // match the tested source; older workflow trees require additional GitHub permissions.
   if (!release) release = (await github.rest.repos.createRelease({ ...repo, tag_name: config.tag_name, target_commitish: context.sha, name: config.name, body: config.body, draft: true, prerelease: true, make_latest: 'false', generate_release_notes: false })).data;
@@ -138,3 +151,4 @@ module.exports = async function publish({ github, context, core, root = process.
 
 module.exports.sha256 = sha256;
 module.exports.blobSha = blobSha;
+module.exports.checkCertificate = checkCertificate;

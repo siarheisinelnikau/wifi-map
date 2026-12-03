@@ -11,10 +11,10 @@ async function fixture(options = {}) {
   await fs.mkdir(path.join(repository, 'dist'), { recursive: true });
   const root = await fs.mkdtemp(path.join(repository, 'dist/publisher-tests-'));
   const config = {
-    repository: 'siarheisinelnikau/wifi-map', tag_name: 'v0.2.0', name: 'WifiMap 0.2.0 Preview',
+    repository: 'siarheisinelnikau/wifi-map', tag_name: 'v0.2.5', name: 'WifiMap 0.2.5 Preview',
     source_commit: 'a'.repeat(40), publication_target: 'workflow_commit', prerelease: true, draft: false, make_latest: 'false',
     body: 'Preview limits\n' + 'Synthetic publisher fixture. '.repeat(50),
-    verified_ci_runs: { windows: 1, android: 2 }, assets: [],
+    verified_ci_runs: { windows: 1, android: 2 }, android_certificate_sha256: 'a'.repeat(64), assets: [],
   };
   const blobs = new Map();
   const add = (name, bytes) => {
@@ -22,7 +22,7 @@ async function fixture(options = {}) {
     blobs.set(sha, bytes);
     config.assets.push({ name, size: bytes.length, sha256: publish.sha256(bytes), chunks: [{ sha, size: bytes.length }] });
   };
-  for (const name of ['WifiMap-v0.2.0.exe', 'WifiMap-v0.2.0-debug.apk']) {
+  for (const name of ['WifiMap-v0.2.5.exe', 'WifiMap-v0.2.5-debug.apk']) {
     add(name, Buffer.from(`Synthetic bytes for ${name}`));
     add(`${name}.sha256`, Buffer.from(`${config.assets.at(-1).sha256}  ${name}\n`));
   }
@@ -41,7 +41,7 @@ async function fixture(options = {}) {
       },
       repos: {
         listReleases, listReleaseAssets,
-        createRelease: async parameters => { assert.equal(parameters.draft, true); assert.equal(parameters.target_commitish, 'b'.repeat(40)); state.creates++; state.release = { ...parameters, id: 9, html_url: 'https://github.com/siarheisinelnikau/wifi-map/releases/tag/v0.2.0' }; return { data: state.release }; },
+        createRelease: async parameters => { assert.equal(parameters.draft, true); assert.equal(parameters.target_commitish, 'b'.repeat(40)); state.creates++; state.release = { ...parameters, id: 9, html_url: 'https://github.com/siarheisinelnikau/wifi-map/releases/tag/v0.2.5' }; return { data: state.release }; },
         uploadReleaseAsset: async ({ name, data }) => { state.uploads++; const asset = { name, size: data.length, state: 'uploaded', digest: `sha256:${publish.sha256(data)}` }; if (options.badUpload && state.uploads === 2) asset.digest = `sha256:${'0'.repeat(64)}`; state.assets.push(asset); return { data: asset }; },
         updateRelease: async parameters => { assert.equal(state.assets.length, config.assets.length); state.publishes++; state.tag = state.release.target_commitish; state.release = { ...state.release, ...parameters }; return { data: state.release }; },
       },
@@ -85,10 +85,27 @@ test('leaves a draft unpublished when an uploaded asset does not verify', async 
 test('refuses to edit a published release with different metadata', async () => {
   const f = await fixture();
   try {
-    f.state.release = { tag_name: 'v0.2.0', name: 'Existing release', draft: false };
+    f.state.release = { tag_name: 'v0.2.5', name: 'Existing release', draft: false };
     await assert.rejects(publish(f.args), /will not be changed/);
     assert.deepEqual([f.state.creates, f.state.uploads, f.state.publishes], [0, 0, 0]);
   } finally { await f.cleanup(); }
+});
+
+test('rejects the old preview manifest before touching any release', async () => {
+  const f = await fixture();
+  try {
+    f.config.tag_name = 'v0.2.0';
+    await assert.rejects(publish(f.args), /Unexpected release target/);
+    assert.deepEqual([f.state.creates, f.state.uploads, f.state.publishes], [0, 0, 0]);
+  } finally { await f.cleanup(); }
+});
+
+test('requires exactly one APK certificate matching the pinned SHA-256', () => {
+  const expected = 'a'.repeat(64);
+  const report = `Signer #1 certificate SHA-256 digest: ${expected}\n`;
+  assert.doesNotThrow(() => publish.checkCertificate(report, expected));
+  assert.throws(() => publish.checkCertificate(report, 'b'.repeat(64)), /does not match/);
+  assert.throws(() => publish.checkCertificate(report + report.replace('#1', '#2'), expected), /does not match/);
 });
 
 test('rejects a publication commit whose application source differs from the tested source', async () => {

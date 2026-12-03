@@ -2,11 +2,11 @@ name: Publish verified preview
 on:
   push:
     branches: [main]
-    paths: ['.github/release-v0.2.0.json']
+    paths: ['.github/release-v0.2.5.json']
   workflow_dispatch:
 permissions: {}
 concurrency:
-  group: release-wifimap-v0.2.0
+  group: release-wifimap-v0.2.5
   cancel-in-progress: false
 jobs:
   publish:

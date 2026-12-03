@@ -1,0 +1,242 @@
+{
+  "repository": "siarheisinelnikau/wifi-map",
+  "tag_name": "v0.2.5",
+  "name": "WifiMap 0.2.5 Preview",
+  "draft": false,
+  "prerelease": true,
+  "make_latest": "false",
+  "body": "WifiMap now opens with a Wi-Fi survey across an illustrated apartment, then shows the workspace in the appearance you selected.\n\n## What changed\n\n- The launch scene shows expanding signal waves, a route between measurement points, and a room-by-room reveal. On Windows, click or press Esc to skip. On Android, the scene follows the system splash screen and can be skipped with a tap.\n- Pick **Dark** or **Light** in Appearance. New profiles and profiles without a saved theme start in Dark. The choice applies to the launch scene, workspace, and settings.\n- Windows restores the main window within the monitor's usable work area. A second launch still opens the existing workspace.\n- The launch preference remains independent of reduced motion. Either setting can bypass the animation.\n\n## Downloads\n\n- **WifiMap-v0.2.5.exe** is the portable Windows x64 application. No installer is needed.\n- **WifiMap-v0.2.5-debug.apk** is the Android development preview for Android 8.0 and later. This APK uses the same signing certificate as the published 0.2.0 preview.\n- The release includes SHA-256 files and dependency notices for both packages.\n\n## Preview limits\n\n- This is a prerelease. It is excluded from automatic update offers on the stable channel.\n- Android Wi-Fi scanning depends on the device, permissions, and Android scan limits. This update was not verified against real Wi-Fi measurements on physical Android hardware.\n\n[Verified source](https://github.com/siarheisinelnikau/wifi-map/tree/37ba2fb23d77e2697afc176f66076d2351c2db3f)\n",
+  "assets": [
+    {
+      "name": "WifiMap-v0.2.5.exe",
+      "size": 8919040,
+      "sha256": "8520a1fdcd57c69370465861d781dbb724c27a8dec0cba04a853ba40fd32c729",
+      "chunks": [
+        {
+          "sha": "fe7adf89a5d2a0d70b8cbc006cf7d4cf1528d624",
+          "size": 393216,
+          "offset": 0
+        },
+        {
+          "sha": "f20db81e841cc9b2ab90ee02a518a29a77ebda7d",
+          "size": 393216,
+          "offset": 393216
+        },
+        {
+          "sha": "03365376ab5876fed2f5dd31f53ac5daa1ad8698",
+          "size": 393216,
+          "offset": 786432
+        },
+        {
+          "sha": "2fdd2ad0ee65a4bb7a24c5bb532bf4cf405c11eb",
+          "size": 393216,
+          "offset": 1179648
+        },
+        {
+          "sha": "1feec317bb4fc00f4c89de1be5c87247a43839e2",
+          "size": 393216,
+          "offset": 1572864
+        },
+        {
+          "sha": "88a85b656c1421a30c86da2de20302cd7217f758",
+          "size": 393216,
+          "offset": 1966080
+        },
+        {
+          "sha": "99b217a009302f27601d1671f5a9c37817363cd1",
+          "size": 393216,
+          "offset": 2359296
+        },
+        {
+          "sha": "90b17df10abe1f3e35febbd88c8d08512df99c71",
+          "size": 393216,
+          "offset": 2752512
+        },
+        {
+          "sha": "64c622bfd8242e49e1e2101231be6c6aff0345b4",
+          "size": 393216,
+          "offset": 3145728
+        },
+        {
+          "sha": "8c38a0f7b0acfa330f6fe2780a80a3615346790e",
+          "size": 393216,
+          "offset": 3538944
+        },
+        {
+          "sha": "b6f3597d095b0902ba0fb433039338732d33a6b7",
+          "size": 393216,
+          "offset": 3932160
+        },
+        {
+          "sha": "e37075c8b951cf027f6cd2320691cc2623de902c",
+          "size": 393216,
+          "offset": 4325376
+        },
+        {
+          "sha": "3ce43b216da8324105da294e55b80a84f01c48ae",
+          "size": 393216,
+          "offset": 4718592
+        },
+        {
+          "sha": "30313c043af63467543b3c27cc261db1e56c3752",
+          "size": 393216,
+          "offset": 5111808
+        },
+        {
+          "sha": "aaeaf790ae94f09983a83d80f46d4af94ae0395b",
+          "size": 393216,
+          "offset": 5505024
+        },
+        {
+          "sha": "d657b6912ae00d9c5273f5495eade60cc2973a1e",
+          "size": 393216,
+          "offset": 5898240
+        },
+        {
+          "sha": "7efd291778feae5273fe6efdd71feee3a1efb2ed",
+          "size": 393216,
+          "offset": 6291456
+        },
+        {
+          "sha": "b9cfd77a5ba680d03a915082cd343d1ddcef727f",
+          "size": 393216,
+          "offset": 6684672
+        },
+        {
+          "sha": "7cd1ae1cf338c2773dfa3b63f9f605e8e1861ce5",
+          "size": 393216,
+          "offset": 7077888
+        },
+        {
+          "sha": "3ca58417f8d74d38f5b4be10ddcedc9ba3a07b78",
+          "size": 393216,
+          "offset": 7471104
+        },
+        {
+          "sha": "f41d22cfbffe764583dbecc006ae57a4006c4a5d",
+          "size": 393216,
+          "offset": 7864320
+        },
+        {
+          "sha": "bd6416d1a44f9d8b03d16022cfb6cbff34e6ee38",
+          "size": 393216,
+          "offset": 8257536
+        },
+        {
+          "sha": "3da1003be541c8215885faa4083534fdc149e1ea",
+          "size": 268288,
+          "offset": 8650752
+        }
+      ]
+    },
+    {
+      "name": "WifiMap-v0.2.5.exe.sha256",
+      "size": 85,
+      "sha256": "3d085820d1295a0e916954ead20fbb76083b70e6a78ff3a059dd462bb733c65a",
+      "chunks": [
+        {
+          "sha": "98b1ed3660189006f5161b42d7fbc7c403354a79",
+          "size": 85,
+          "offset": 0
+        }
+      ]
+    },
+    {
+      "name": "WifiMap-v0.2.5-debug.apk",
+      "size": 2399946,
+      "sha256": "89628a34c3dd017bdfedca0266c14d757878869bc5accc72338248750224a079",
+      "chunks": [
+        {
+          "sha": "ae04d62556910324135fe3e7f8f0988de71333d3",
+          "size": 393216,
+          "offset": 0
+        },
+        {
+          "sha": "e9c5c8f48c77737426e0ba866fe80787d6526cd2",
+          "size": 393216,
+          "offset": 393216
+        },
+        {
+          "sha": "b0d3eff37c731ea1dadaad626ee21c0c31227af5",
+          "size": 393216,
+          "offset": 786432
+        },
+        {
+          "sha": "4b6b08ce3743feb226f7d0c4745f15cfa2401555",
+          "size": 393216,
+          "offset": 1179648
+        },
+        {
+          "sha": "3240c3c4d8456aab7a1ca134a16d1f241c1fffab",
+          "size": 393216,
+          "offset": 1572864
+        },
+        {
+          "sha": "098a4365732fe0e273faa8ad3d6af80aec4141ef",
+          "size": 393216,
+          "offset": 1966080
+        },
+        {
+          "sha": "3fdae427fb99d423248337c8e5f2811d262007b1",
+          "size": 40650,
+          "offset": 2359296
+        }
+      ]
+    },
+    {
+      "name": "WifiMap-v0.2.5-debug.apk.sha256",
+      "size": 91,
+      "sha256": "da276079d66ab141b67c1d17fc676cd81c8bbc16a306604d5852b6a3ae9e6a6b",
+      "chunks": [
+        {
+          "sha": "7f05ffc5e81983fcdd907da71fa2edb2f4661576",
+          "size": 91,
+          "offset": 0
+        }
+      ]
+    },
+    {
+      "name": "LICENSE",
+      "size": 35149,
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "chunks": [
+        {
+          "sha": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+          "size": 35149,
+          "offset": 0
+        }
+      ]
+    },
+    {
+      "name": "WifiMap-Windows-THIRD_PARTY_NOTICES.txt",
+      "size": 381661,
+      "sha256": "ece591788b1b9f74e980b8734c701777160ba05795df2d8f318168c7c813c843",
+      "chunks": [
+        {
+          "sha": "742b34390488a6c33595d6d118bb00a5b26d5330",
+          "size": 381661,
+          "offset": 0
+        }
+      ]
+    },
+    {
+      "name": "WifiMap-Android-THIRD_PARTY_NOTICES.txt",
+      "size": 36438,
+      "sha256": "4db567ca3af19c548d8631eb5fd168f1d2af9c736df650a5fc603c928bd9335a",
+      "chunks": [
+        {
+          "sha": "5b0a696319544e2f7de5e0c9565b41a10a8a09b3",
+          "size": 36438,
+          "offset": 0
+        }
+      ]
+    }
+  ],
+  "source_commit": "37ba2fb23d77e2697afc176f66076d2351c2db3f",
+  "publication_target": "workflow_commit",
+  "verified_ci_runs": {
+    "windows": 47127599411,
+    "android": 47127598387
+  },
+  "android_certificate_sha256": "c858f2fbae357de72c004a46f2336b67cc90fd9fb3c099bc7e1c99352d6d2364"
+}
