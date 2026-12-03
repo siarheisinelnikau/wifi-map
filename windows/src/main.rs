@@ -7,6 +7,8 @@ mod instance;
 mod render;
 mod splash;
 mod ui;
+#[cfg(windows)]
+mod window_geometry;
 mod workers;
 use std::{path::PathBuf, process::ExitCode};
 
@@ -33,7 +35,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .as_deref().and_then(std::ffi::OsStr::to_str)
                     .and_then(render::Screen::parse)
                     .ok_or("Choose workspace, settings, splash, splash-reveal or splash-handoff")?;
-                return render::capture(&path, screen);
+                let theme = match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
+                    Some("light") => wifi_map::preferences::Theme::Light,
+                    Some("dark") | None => wifi_map::preferences::Theme::Dark,
+                    Some(_) => return Err("Choose light or dark for the capture theme".into()),
+                };
+                return render::capture(&path, screen, theme);
             }
             Some("--apply-update")=>{
                 let path=PathBuf::from(args.next().ok_or("Missing update job path")?);

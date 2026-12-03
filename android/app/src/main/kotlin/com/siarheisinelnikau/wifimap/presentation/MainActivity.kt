@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -31,6 +32,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var model: SurveyViewModel
     private lateinit var text: Text
     private lateinit var palette: Palette
+    private lateinit var themedControls: Context
     private lateinit var canvas: PlanCanvas
     private lateinit var root: LinearLayout
     private lateinit var content: FrameLayout
@@ -102,16 +104,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (launchSurvey != null && event.action == KeyEvent.ACTION_DOWN &&
-            event.keyCode in listOf(KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE)
-        ) {
-            finishLaunchSurvey()
-            return true
-        }
-        return super.dispatchKeyEvent(event)
-    }
-
     private fun finishLaunchSurvey() {
         val scene = launchSurvey ?: return
         launchSurvey = null
@@ -127,9 +119,15 @@ class MainActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION")
     private fun applySystemBars() {
-        window.decorView.systemUiVisibility =
-            if (launchSurvey != null || appearance?.dark == true) 0
-            else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        val light = appearance?.dark == false
+        window.setBackgroundDrawable(ColorDrawable(palette.background))
+        window.decorView.systemUiVisibility = if (light) {
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        } else 0
+        if (Build.VERSION.SDK_INT < 35) {
+            window.statusBarColor = palette.background
+            window.navigationBarColor = palette.background
+        }
     }
     override fun onResume() {
         super.onResume()
@@ -151,6 +149,8 @@ class MainActivity : ComponentActivity() {
     private fun rebuild(state: SurveyState) {
         val reopen = settingsDialog?.isShowing == true; settingsDialog?.dismiss(); settingsDialog = null; settingsBody = null; settingsKey = null
         text = Text(this, state.preferences.language); palette = Palette.of(state.preferences.dark); appearance = state.preferences
+        val controlsTheme = if (state.preferences.dark) android.R.style.Theme_Material else android.R.style.Theme_Material_Light
+        themedControls = ContextThemeWrapper(this, controlsTheme)
         if (::root.isInitialized) content.removeView(root)
         editButtons.clear(); toolButtons.clear(); root = column().also { it.setBackgroundColor(palette.background) }
         applySystemBars()
@@ -183,9 +183,9 @@ class MainActivity : ComponentActivity() {
         actions.addView(button("save") { model.pick(FileAction.Save) })
         actions.addView(button("android_more") { more(actions) })
         scrollRow(root, actions)
-        val surveys = row(); survey = Spinner(this); surveys.addView(survey, LinearLayout.LayoutParams(0, dp(48), 1f)); editButtons.add(survey)
-        surveys.addView(button("android_add") { nameDialog(true) }); compare = CheckBox(this).also { it.text = text["android_compare"]; it.setTextColor(palette.text); it.setOnCheckedChangeListener { _, checked -> if (!rendering) { if (checked) chooseBaseline() else model.compare(false, model.state.value.baselineId) } } }; surveys.addView(compare); editButtons.add(compare); root.addView(surveys)
-        val network = row(); ap = Spinner(this); network.addView(ap, LinearLayout.LayoutParams(0, dp(48), 1f)); editButtons.add(ap); network.addView(button("scan") { model.scan(false) }); root.addView(network)
+        val surveys = row(); survey = Spinner(themedControls); surveys.addView(survey, LinearLayout.LayoutParams(0, dp(48), 1f)); editButtons.add(survey)
+        surveys.addView(button("android_add") { nameDialog(true) }); compare = CheckBox(themedControls).also { it.text = text["android_compare"]; it.setTextColor(palette.text); it.setOnCheckedChangeListener { _, checked -> if (!rendering) { if (checked) chooseBaseline() else model.compare(false, model.state.value.baselineId) } } }; surveys.addView(compare); editButtons.add(compare); root.addView(surveys)
+        val network = row(); ap = Spinner(themedControls); network.addView(ap, LinearLayout.LayoutParams(0, dp(48), 1f)); editButtons.add(ap); network.addView(button("scan") { model.scan(false) }); root.addView(network)
         val tools = row()
         for ((tool,key) in listOf(Tool.Point to "point_tool",Tool.Wall to "wall_tool",Tool.Scale to "scale_tool",Tool.Router to "router_tool")) tools.addView(button(key) { model.tool(tool) }.also { toolButtons[tool] = it })
         tools.addView(button("fit") { canvas.fit() }); tools.addView(button("undo") { model.undo() }); tools.addView(button("android_metrics") { chooseMetric() }); tools.addView(button("measured") { measurements() }); scrollRow(root, tools)
@@ -203,7 +203,7 @@ class MainActivity : ComponentActivity() {
     private fun listener(selected:(Int)->Unit)=object:AdapterView.OnItemSelectedListener {override fun onNothingSelected(parent:AdapterView<*>?){};override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){if(!rendering)selected(position)}}
     private fun spinner(view:Spinner,values:List<String>,selected:Int){
         val previous=view.tag as? List<*>
-        if(previous!=values){view.tag=values;view.adapter=object:ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,values){
+        if(previous!=values){view.tag=values;view.adapter=object:ArrayAdapter<String>(themedControls,android.R.layout.simple_spinner_item,values){
             override fun getView(position:Int,convertView:View?,parent:ViewGroup):View=super.getView(position,convertView,parent).also{(it as TextView).setTextColor(palette.text);it.isSingleLine=true}
             override fun getDropDownView(position:Int,convertView:View?,parent:ViewGroup):View=super.getDropDownView(position,convertView,parent).also{(it as TextView).setTextColor(palette.text);it.setBackgroundColor(palette.surface);it.setPadding(dp(12),dp(12),dp(12),dp(12))}
         }.also{it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)}}
@@ -237,23 +237,42 @@ class MainActivity : ComponentActivity() {
     private fun effect(effect:UiEffect){when(effect){
         is UiEffect.PickFile->when(effect.action){FileAction.Open->projectPicker.launch(arrayOf("*/*"));FileAction.Import->imagePicker.launch(arrayOf("image/png","image/jpeg"));FileAction.Save->projectCreator.launch("WifiMap.wifimap");FileAction.Report->reportCreator.launch("WifiMap-report.svg");FileAction.Licenses->noticesCreator.launch("WifiMap-license-notices.txt")}
         is UiEffect.ConfirmLeave->dialog().setTitle(text["unsaved"]).setMessage(text["unsaved_detail"]).setPositiveButton(text["save"]){_,_->model.saveThen(effect.action)}.setNegativeButton(text["discard"]){_,_->model.navigate(effect.action,true)}.setNeutralButton(text["cancel"],null).show()
-        is UiEffect.Distance->{val input=EditText(this).also{it.inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL;it.setText("3.0")};dialog().setTitle(text["distance"]).setView(input).setPositiveButton(text["apply_scale"]){_,_->input.text.toString().replace(',','.').toFloatOrNull()?.let{model.setScale(effect.a,effect.b,it)}}.setNegativeButton(text["cancel"],null).show()}
+        is UiEffect.Distance->{val input=EditText(themedControls).also{it.inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL;it.setText("3.0")};dialog().setTitle(text["distance"]).setView(input).setPositiveButton(text["apply_scale"]){_,_->input.text.toString().replace(',','.').toFloatOrNull()?.let{model.setScale(effect.a,effect.b,it)}}.setNegativeButton(text["cancel"],null).show()}
         UiEffect.WifiPermission->if(model.hasPermissionRequest())dialog().setTitle(text["android_wifi_permission"]).setMessage(text["android_permission_reason"]).setPositiveButton(text["android_allow"]){_,_->permissions.launch(model.scanner.permissions())}.setNegativeButton(text["cancel"]){_,_->model.permissionResult(false)}.setOnCancelListener{model.permissionResult(false)}.show()
         UiEffect.InstallPermission->dialog().setMessage(text["android_install_permission"]).setPositiveButton(text["android_allow_install"]){_,_->startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:$packageName")))}.setNegativeButton(text["cancel"],null).show()
         UiEffect.Close->finish()
     }}
     private fun dialog():AlertDialog.Builder {val theme=if(model.state.value.preferences.dark)android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert;return AlertDialog.Builder(ContextThemeWrapper(this,theme))}
-    private fun nameDialog(addSurvey:Boolean=false){val input=EditText(this).also{it.setText(if(addSurvey)text["survey"]+" "+(model.state.value.project.surveys.size+1)else model.state.value.project.name);it.filters=arrayOf(android.text.InputFilter.LengthFilter(100))};dialog().setTitle(text[if(addSurvey)"survey_name"else"plan_name"]).setView(input).setPositiveButton(text["save"]){_,_->if(addSurvey)model.addSurvey(input.text.toString())else model.setName(input.text.toString())}.setNegativeButton(text["cancel"],null).show()}
-    private fun more(anchor:View){val menu=PopupMenu(this,anchor);listOf("new" to {model.navigate(Navigation.New)},"demo" to {model.navigate(Navigation.Example)},"export" to {model.pick(FileAction.Report)},"licenses_save" to {model.pick(FileAction.Licenses)}).forEach{(key,action)->menu.menu.add(text[key]).setOnMenuItemClickListener{action();true}};menu.show()}
+    private fun nameDialog(addSurvey:Boolean=false){val input=EditText(themedControls).also{it.setText(if(addSurvey)text["survey"]+" "+(model.state.value.project.surveys.size+1)else model.state.value.project.name);it.filters=arrayOf(android.text.InputFilter.LengthFilter(100))};dialog().setTitle(text[if(addSurvey)"survey_name"else"plan_name"]).setView(input).setPositiveButton(text["save"]){_,_->if(addSurvey)model.addSurvey(input.text.toString())else model.setName(input.text.toString())}.setNegativeButton(text["cancel"],null).show()}
+    private fun more(anchor:View){val menu=PopupMenu(themedControls,anchor);listOf("new" to {model.navigate(Navigation.New)},"demo" to {model.navigate(Navigation.Example)},"export" to {model.pick(FileAction.Report)},"licenses_save" to {model.pick(FileAction.Licenses)}).forEach{(key,action)->menu.menu.add(text[key]).setOnMenuItemClickListener{action();true}};menu.show()}
     private fun chooseBaseline(){val s=model.state.value;val options=s.project.surveys.filter{it.id!=s.surveyId};dialog().setTitle(text["baseline"]).setItems(options.map{it.name.ifBlank{text["survey"]+" "+it.id}}.toTypedArray()){_,i->model.compare(true,options[i].id)}.setNegativeButton(text["cancel"]){_,_->render(model.state.value)}.show()}
-    private fun chooseMetric(){val items=arrayOf(text["rssi"],text["quality"],text["radius"]);dialog().setTitle(text["metric"]).setItems(items){_,which->if(which<2)model.metric(Metric.entries[which])else{val input=EditText(this).also{it.inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL;it.setText(model.state.value.radiusMeters.toString())};dialog().setTitle(text["radius"]).setView(input).setPositiveButton(text["save"]){_,_->input.text.toString().toFloatOrNull()?.let(model::radius)}.setNegativeButton(text["cancel"],null).show()}}.show()}
+    private fun chooseMetric(){val items=arrayOf(text["rssi"],text["quality"],text["radius"]);dialog().setTitle(text["metric"]).setItems(items){_,which->if(which<2)model.metric(Metric.entries[which])else{val input=EditText(themedControls).also{it.inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL;it.setText(model.state.value.radiusMeters.toString())};dialog().setTitle(text["radius"]).setView(input).setPositiveButton(text["save"]){_,_->input.text.toString().toFloatOrNull()?.let(model::radius)}.setNegativeButton(text["cancel"],null).show()}}.show()}
     private fun measurements(){val s=model.state.value;val rows=s.survey.samples.filter{it.observation.bssid==s.ap};dialog().setTitle(text["measured"]).setItems(rows.mapIndexed{i,sample->"${i+1} · ${sample.observation.value(s.metric)?:"—"} ${s.metric.unit}"}.toTypedArray()){_,i->model.select(rows[i].id);details()}.setNegativeButton(text["close"],null).show()}
     private fun details(){val sample=model.state.value.selected?:return;val o=sample.observation;val source=text[when(o.source){ObservationSource.WindowsBss->"android_source_windows";ObservationSource.AndroidScan->"android_source_android";ObservationSource.Demo->"demo_badge"}];val value=buildString{appendLine(o.ssidLabel());appendLine(bssidLabel(o.bssid));appendLine(source);appendLine("${text["rssi"]}: ${o.rssiDbm?:text["unavailable"]}");appendLine("${text["quality"]}: ${o.linkQualityPercent?:text["unavailable"]}");appendLine("${text["frequency"]}: ${o.frequencyKhz?.div(1000)?:"—"} MHz · ${text["channel"]}: ${o.channel?:"—"}");appendLine(text["timestamp"]+": "+Instant.ofEpochMilli(o.observedUnixMs));appendLine(text["collected"]+": "+Instant.ofEpochMilli(o.collectedUnixMs));if(o.ssidEncoding==SsidEncoding.Utf8Display)appendLine(text["android_ssid_display"])};dialog().setTitle(text["point_details"]).setMessage(value).setNegativeButton(text["remove_point"]){_,_->model.removeSelected()}.setPositiveButton(text["close"],null).show()}
     private fun mapExplanation(){val s=model.state.value;val keys=listOf("estimate_note","confidence_note",if(s.baseline!=null)"compare_note"else"android_api_note",if(s.metric==Metric.LinkQualityPercent&&s.baseline!=null)"quality_delta_note"else"android_touch_hint");dialog().setTitle(text["legend"]).setMessage(keys.joinToString("\n\n"){text[it]}).setPositiveButton(text["close"],null).show()}
     private fun showSettings(){val body=column();body.setPadding(dp(12),dp(8),dp(12),dp(8));val scroll=ScrollView(this).also{it.addView(body)};settingsBody=body;settingsKey=null;settingsDialog=dialog().setTitle(text["settings"]).setView(scroll).setPositiveButton(text["close"],null).create().also{it.show()};renderSettings(model.state.value)}
     private fun renderSettings(s:SurveyState){val body=settingsBody?:return;settingsKey=Pair(s.preferences,s.update);body.removeAllViews()
-        fun check(key:String,value:Boolean,action:(Boolean)->Unit){body.addView(CheckBox(this).also{it.text=text[key];it.setTextColor(palette.text);it.isChecked=value;it.setOnCheckedChangeListener{_,checked->action(checked)}})}
-        body.addView(label(text["appearance"],19f));check("dark",s.preferences.dark){model.preferences(s.preferences.copy(dark=it))};check("reduced_motion",s.preferences.reducedMotion){model.preferences(s.preferences.copy(reducedMotion=it))}
+        fun check(key:String,value:Boolean,action:(Boolean)->Unit){body.addView(CheckBox(themedControls).also{it.text=text[key];it.setTextColor(palette.text);it.isChecked=value;it.setOnCheckedChangeListener{_,checked->action(checked)}})}
+        body.addView(label(text["appearance"], 19f))
+        val themeChoices = RadioGroup(this).also { it.orientation = LinearLayout.HORIZONTAL }
+        val darkChoice = RadioButton(themedControls).also {
+            it.id = View.generateViewId()
+            it.text = text["dark"]
+            it.setTextColor(palette.text)
+        }
+        val lightChoice = RadioButton(themedControls).also {
+            it.id = View.generateViewId()
+            it.text = text["light"]
+            it.setTextColor(palette.text)
+        }
+        themeChoices.addView(darkChoice)
+        themeChoices.addView(lightChoice)
+        themeChoices.check(if (s.preferences.dark) darkChoice.id else lightChoice.id)
+        themeChoices.setOnCheckedChangeListener { _, selected ->
+            model.preferences(model.state.value.preferences.copy(dark = selected == darkChoice.id))
+        }
+        body.addView(themeChoices)
+        check("reduced_motion",s.preferences.reducedMotion){model.preferences(s.preferences.copy(reducedMotion=it))}
         check("show_splash_on_launch", s.preferences.showSplashOnLaunch) {
             model.preferences(s.preferences.copy(showSplashOnLaunch = it))
         }

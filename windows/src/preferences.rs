@@ -4,9 +4,10 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Theme {
     Light,
+    #[default]
     Dark,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -22,7 +23,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             language: "en".into(),
-            theme: Theme::Light,
+            theme: Theme::default(),
             reduced_motion: false,
             show_splash_on_launch: true,
             check_updates_on_startup: true,
@@ -78,5 +79,14 @@ mod tests {
         assert_eq!(prefs.theme, Theme::Dark);
         assert!(prefs.reduced_motion);
         assert!(!prefs.check_updates_on_startup);
+    }
+
+    #[test]
+    fn missing_theme_defaults_to_dark_and_saved_light_is_preserved() {
+        let legacy: Preferences = serde_json::from_str(r#"{"language":"fr"}"#).unwrap();
+        let light: Preferences = serde_json::from_str(r#"{"theme":"Light"}"#).unwrap();
+        assert_eq!(Preferences::default().theme, Theme::Dark);
+        assert_eq!(legacy.theme, Theme::Dark);
+        assert_eq!(light.theme, Theme::Light);
     }
 }

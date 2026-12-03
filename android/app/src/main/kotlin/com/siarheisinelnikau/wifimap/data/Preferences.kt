@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 data class UserPreferences(
     val language: String = "en",
-    val dark: Boolean = false,
+    val dark: Boolean = true,
     val reducedMotion: Boolean = false,
     val startupUpdates: Boolean = true,
     val showSplashOnLaunch: Boolean = true,
@@ -15,7 +15,7 @@ class Preferences(context: Context) {
 
     fun load() = UserPreferences(
         language = storage.getString("language", "en") ?: "en",
-        dark = storage.getBoolean("dark", false),
+        dark = storage.getBoolean("dark", true),
         reducedMotion = storage.getBoolean("reduced_motion", false),
         startupUpdates = storage.getBoolean("startup_updates", true),
         showSplashOnLaunch = storage.getBoolean("show_splash_on_launch", true),

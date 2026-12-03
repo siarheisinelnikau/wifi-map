@@ -12,6 +12,8 @@ The Windows and Android apps read and write the same `.wifimap` project format. 
 
 Windows 10 and 11 x64 are supported. Run the portable executable directly. Opening a project from another launch sends it to the existing window. Click or press Esc to skip the launch survey.
 
+The Windows app restores the main window within the available desktop work area. In **Settings → Appearance**, choose **Dark** or **Light**. New profiles start in Dark, and either choice is saved on both platforms.
+
 ## Android
 
 ![WifiMap workspace on Android](docs/android-workspace.png)
@@ -28,6 +30,7 @@ The preview APK is development-signed and uses the separate `com.siarheisinelnik
 
 - [Published previews](https://github.com/siarheisinelnikau/wifi-map/releases)
 - [Build artifacts](https://github.com/siarheisinelnikau/wifi-map/actions)
+- [WifiMap 0.2.5 preview notes](docs/release-notes-v0.2.5.md)
 - [WifiMap 0.2.4 preview notes](docs/release-notes-v0.2.4.md)
 - [WifiMap 0.2.3 Windows preview notes](docs/release-notes-v0.2.3.md)
 - [WifiMap 0.2.2 Windows preview notes](docs/release-notes-v0.2.2.md)

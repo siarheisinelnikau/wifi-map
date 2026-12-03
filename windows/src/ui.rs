@@ -1221,7 +1221,7 @@ mod tests {
     use wifi_map::preferences::Preferences;
 
     #[test]
-    fn splash_checkbox_saves_both_values_for_the_next_start() {
+    fn appearance_controls_save_both_themes_and_splash_values_for_the_next_start() {
         let directory = std::env::temp_dir().join(format!(
             "wifimap-splash-{}-{}",
             std::process::id(),
@@ -1241,7 +1241,9 @@ mod tests {
             ..RawInput::default()
         };
 
-        for enabled in [false, true] {
+        for (enabled, theme, theme_label) in
+            [(false, Theme::Light, "Light"), (true, Theme::Dark, "Dark")]
+        {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
             let (sender, receiver) = mpsc::channel();
@@ -1255,33 +1257,40 @@ mod tests {
                 None,
             );
             assert_ne!(app.prefs.show_splash_on_launch, enabled);
+            assert_ne!(app.prefs.theme, theme);
             app.settings = true;
-            let target = (0..3)
+            let (splash_target, theme_target) = (0..3)
                 .find_map(|_| {
-                    ctx.run(input(vec![]), |ctx| app.ui(ctx))
+                    let output = ctx
+                        .run(input(vec![]), |ctx| app.ui(ctx))
                         .platform_output
-                        .accesskit_update?
+                        .accesskit_update?;
+                    let (splash, _) = output.nodes.iter().find(|(_, node)| {
+                        node.role() == Role::CheckBox
+                            && node.label() == Some("Show splash screen on launch")
+                    })?;
+                    let (theme, _) = output
                         .nodes
-                        .into_iter()
-                        .find(|(_, node)| {
-                            node.role() == Role::CheckBox
-                                && node.label() == Some("Show splash screen on launch")
-                        })
-                        .map(|(id, _)| id)
+                        .iter()
+                        .find(|(_, node)| node.label() == Some(theme_label))?;
+                    Some((*splash, *theme))
                 })
-                .expect("Settings exposes the launch splash checkbox");
-            let _ = ctx.run(
-                input(vec![Event::AccessKitActionRequest(ActionRequest {
-                    action: Action::Click,
-                    target,
-                    data: None,
-                })]),
-                |ctx| app.ui(ctx),
-            );
+                .expect("Settings exposes the theme and launch splash controls");
+            for target in [splash_target, theme_target] {
+                let _ = ctx.run(
+                    input(vec![Event::AccessKitActionRequest(ActionRequest {
+                        action: Action::Click,
+                        target,
+                        data: None,
+                    })]),
+                    |ctx| app.ui(ctx),
+                );
+            }
             assert_eq!(
                 Preferences::load(&path).unwrap(),
                 Preferences {
                     show_splash_on_launch: enabled,
+                    theme,
                     ..original.clone()
                 }
             );

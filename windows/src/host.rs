@@ -1,6 +1,8 @@
 //! CPU rasterization -> retained bitmap -> softbuffer Win32 GDI. No GPU API.
 #[cfg(windows)]
 use crate::instance::{Incoming, Primary};
+#[cfg(windows)]
+use crate::window_geometry::{MIN_HEIGHT, MIN_WIDTH, Placement};
 use crate::{
     app::{PendingAction, WifiApp},
     appearance,
@@ -15,7 +17,7 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant},
 };
-use wifi_map::scheduling::FrameSchedule;
+use wifi_map::{preferences::Theme, scheduling::FrameSchedule};
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
@@ -100,6 +102,9 @@ struct RenderState {
     input: egui_winit::State,
     bitmap: Bitmap,
     schedule: FrameSchedule,
+    theme: Theme,
+    #[cfg(windows)]
+    placement: Placement,
 }
 pub struct Host {
     proxy: EventLoopProxy<Event>,
@@ -128,14 +133,17 @@ impl Host {
             .with_title("WifiMap")
             .with_visible(false)
             .with_inner_size(LogicalSize::new(1280.0, 860.0))
-            .with_min_inner_size(LogicalSize::new(960.0, 660.0))
             .with_window_icon(Some(icon.clone()));
         #[cfg(windows)]
         let attributes = {
             use winit::platform::windows::WindowAttributesExtWindows;
-            attributes.with_taskbar_icon(Some(icon))
+            attributes
+                .with_taskbar_icon(Some(icon))
+                .with_min_inner_size(LogicalSize::new(MIN_WIDTH, MIN_HEIGHT))
         };
         let window = Rc::new(event_loop.create_window(attributes)?);
+        #[cfg(windows)]
+        let placement = Placement::restore(&window);
         let context = softbuffer::Context::new(window.clone())?;
         let surface = softbuffer::Surface::new(&context, window.clone())?;
         let ctx = egui::Context::default();
@@ -166,6 +174,8 @@ impl Host {
             ));
         }
         appearance::apply_style(&ctx, app.prefs.theme, app.prefs.reduced_motion);
+        let theme = app.prefs.theme;
+        window.set_theme(Some(native_theme(theme)));
         self.app = Some(app);
         self.state = Some(RenderState {
             surface,
@@ -175,6 +185,9 @@ impl Host {
             input,
             bitmap: Bitmap::default(),
             schedule: FrameSchedule::default(),
+            theme,
+            #[cfg(windows)]
+            placement,
         });
         // AccessKit must be initialized before first visibility.
         window.set_visible(true);
@@ -304,6 +317,10 @@ impl Host {
                     ctx.request_repaint_after(frame.next_frame());
                 }
             });
+            if state.theme != app.prefs.theme {
+                state.theme = app.prefs.theme;
+                state.window.set_theme(Some(native_theme(state.theme)));
+            }
             self.stats.layouts += 1;
             self.stats.splash_frames += u64::from(frame.is_some());
             self.stats.layout_us += layout.elapsed().as_micros();
@@ -342,6 +359,25 @@ impl Host {
         buffer.present()?;
         self.stats.presents += 1;
         let presented = Instant::now();
+        if self.stats.presents == 1
+            && self.diagnostics.is_some()
+            && let Ok(position) = state.window.outer_position()
+        {
+            let size = state.window.outer_size();
+            self.samples.push(format!(
+                "first_window={},{},{},{},scale:{},theme:{:?}",
+                position.x,
+                position.y,
+                size.width,
+                size.height,
+                state.window.scale_factor(),
+                state.theme
+            ));
+        }
+        #[cfg(windows)]
+        if self.splash.is_none() {
+            state.placement.workspace_presented(&state.window);
+        }
         if let Some(animation) = &mut self.splash {
             animation.presented(presented);
             self.stats.first_splash_present.get_or_insert(presented);
@@ -406,6 +442,12 @@ impl ApplicationHandler<Event> for Host {
                     size.width > 0 && size.height > 0 && state.window.is_minimized() != Some(true),
                 );
                 state.schedule.invalidate();
+                #[cfg(windows)]
+                state.placement.observe(&state.window);
+            }
+            WindowEvent::Moved(_) => {
+                #[cfg(windows)]
+                state.placement.observe(&state.window);
             }
             WindowEvent::RedrawRequested => {
                 if let Err(e) = self.draw(event_loop) {
@@ -527,6 +569,12 @@ impl ApplicationHandler<Event> for Host {
         }
     }
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        #[cfg(windows)]
+        if self.error.is_none()
+            && let Some(state) = &mut self.state
+        {
+            state.placement.save(&state.window);
+        }
         if let Some(app) = &mut self.app {
             app.cancel.cancel();
             app.update_cancel.cancel();
@@ -563,6 +611,13 @@ impl ApplicationHandler<Event> for Host {
         }
     }
 }
+fn native_theme(theme: Theme) -> winit::window::Theme {
+    match theme {
+        Theme::Dark => winit::window::Theme::Dark,
+        Theme::Light => winit::window::Theme::Light,
+    }
+}
+
 pub fn run(
     initial: Option<PathBuf>,
     diagnostics: Option<PathBuf>,

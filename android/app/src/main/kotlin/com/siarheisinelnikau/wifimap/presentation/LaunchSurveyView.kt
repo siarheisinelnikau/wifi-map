@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import com.siarheisinelnikau.wifimap.data.Text
@@ -64,6 +65,7 @@ internal fun View.afterFrameCommitted(action: () -> Unit) {
 internal class LaunchSurveyView private constructor(
     context: Context,
     private val art: Bitmap,
+    private val colors: Palette,
     private val tagline: String,
     private val skipLabel: String,
     private val firstFrame: () -> Unit,
@@ -79,8 +81,18 @@ internal class LaunchSurveyView private constructor(
 
     init {
         isClickable = true
-        isFocusable = true
+        isFocusableInTouchMode = true
         contentDescription = skipLabel
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        requestFocus()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = when (keyCode) {
+        KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE -> performClick()
+        else -> super.onKeyDown(keyCode, event)
     }
 
     fun begin() {
@@ -123,7 +135,7 @@ internal class LaunchSurveyView private constructor(
         val wipe = smooth((t - HANDOFF) / (1f - HANDOFF))
         canvas.save()
         canvas.clipRect(width * wipe, 0f, width.toFloat(), height.toFloat())
-        canvas.drawColor(INK)
+        canvas.drawColor(colors.background)
 
         val portrait = height >= width
         val enter = smooth(t / 0.43f)
@@ -200,10 +212,10 @@ internal class LaunchSurveyView private constructor(
         val labelSize = min(width * (if (portrait) 0.043f else 0.023f), 17f * density)
         val left = width * (if (portrait) 0.078f else 0.046f)
         val titleY = if (portrait) min(height * 0.28f, plan.top - 52f * density) else height * 0.48f
-        text(canvas, "WifiMap", left, titleY, titleSize, PAPER, medium)
-        text(canvas, tagline, left, titleY + labelSize * 2f, labelSize, BLUE)
+        text(canvas, "WifiMap", left, titleY, titleSize, colors.text, medium)
+        text(canvas, tagline, left, titleY + labelSize * 2f, labelSize, colors.accent)
         brush.textAlign = Paint.Align.RIGHT
-        text(canvas, skipLabel, width - left, height * 0.86f, labelSize, PAPER.opacity(0.84f))
+        text(canvas, skipLabel, width - left, height * 0.86f, labelSize, colors.muted)
         brush.textAlign = Paint.Align.LEFT
 
         if (wipe > 0f) {
@@ -258,7 +270,7 @@ internal class LaunchSurveyView private constructor(
             } catch (_: java.io.IOException) {
                 null
             } ?: return null
-            return LaunchSurveyView(context, art, text["tagline"], text["android_splash_skip"], firstFrame, finish)
+            return LaunchSurveyView(context, art, Palette.of(prefs.dark), text["tagline"], text["android_splash_skip"], firstFrame, finish)
         }
     }
 }

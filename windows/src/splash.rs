@@ -137,13 +137,15 @@ fn smooth(value: f32) -> f32 {
 pub fn paint(ctx: &Context, art: &TextureHandle, text: Text, frame: Frame) {
     let t = frame.progress();
     let viewport = ctx.viewport_rect();
+    let style = ctx.style();
+    let visuals = &style.visuals;
     let wipe = smooth((t - HANDOFF) / (1.0 - HANDOFF));
     let edge = viewport.left() + wipe * viewport.width();
     let clip = Rect::from_min_max(pos2(edge, viewport.top()), viewport.max);
     let painter = ctx
         .layer_painter(LayerId::new(Order::Foreground, Id::new("launch-scene")))
         .with_clip_rect(clip);
-    painter.rect_filled(viewport, 0.0, INK);
+    painter.rect_filled(viewport, 0.0, visuals.panel_fill);
 
     let width = (viewport.width() - 64.0).clamp(1.0, 1160.0);
     let scale = (width / 1120.0).min((viewport.height() - 32.0).max(1.0) / 510.0);
@@ -248,21 +250,21 @@ pub fn paint(ctx: &Context, art: &TextureHandle, text: Text, frame: Frame) {
         Align2::LEFT_TOP,
         "WifiMap",
         FontId::proportional(61.0 * scale),
-        PAPER,
+        visuals.text_color(),
     );
     painter.text(
         brand + vec2(1.0, 78.0) * scale,
         Align2::LEFT_TOP,
         text.get("tagline"),
         FontId::proportional(18.0 * scale),
-        BLUE,
+        visuals.hyperlink_color,
     );
     painter.text(
         viewport.right_bottom() - vec2(33.0, 25.0),
         Align2::RIGHT_BOTTOM,
         text.get("splash_skip"),
         FontId::proportional(15.0),
-        PAPER.gamma_multiply(0.83),
+        visuals.weak_text_color(),
     );
     if wipe > 0.0 {
         painter.line_segment(

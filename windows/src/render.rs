@@ -186,9 +186,13 @@ impl Screen {
     }
 }
 
-pub fn capture(path: &Path, screen: Screen) -> Result<(), Box<dyn std::error::Error>> {
+pub fn capture(
+    path: &Path,
+    screen: Screen,
+    theme: Theme,
+) -> Result<(), Box<dyn std::error::Error>> {
     let ctx = egui::Context::default();
-    appearance::apply_style(&ctx, Theme::Light, true);
+    appearance::apply_style(&ctx, theme, true);
     appearance::load_logo(&ctx, &appearance::icon()?);
     let scene = match screen {
         Screen::Splash(elapsed) => Some((
@@ -206,6 +210,7 @@ pub fn capture(path: &Path, screen: Screen) -> Result<(), Box<dyn std::error::Er
         sink,
         None,
         Preferences {
+            theme,
             reduced_motion: true,
             check_updates_on_startup: false,
             ..Preferences::default()
