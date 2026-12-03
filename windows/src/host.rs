@@ -156,7 +156,7 @@ impl Host {
         });
         let mut app = WifiApp::new(ctx.clone(), receiver, sink, self.initial.take());
         app.check_updates(false);
-        if splash::enabled(&app.prefs) {
+        if splash::enabled(&app.prefs) && splash::system_motion_enabled() {
             self.splash = splash::load_art(&ctx).ok().map(Animation::new);
         }
         if let Some(path) = &self.update_failed {
@@ -283,7 +283,7 @@ impl Host {
                     None
                 } else {
                     self.splash
-                        .as_mut()
+                        .as_ref()
                         .and_then(|animation| animation.frame(start))
                 }
             } else {
@@ -342,7 +342,8 @@ impl Host {
         buffer.present()?;
         self.stats.presents += 1;
         let presented = Instant::now();
-        if self.splash.is_some() {
+        if let Some(animation) = &mut self.splash {
+            animation.presented(presented);
             self.stats.first_splash_present.get_or_insert(presented);
         } else if let Some(first) = self.stats.first_splash_present {
             self.stats

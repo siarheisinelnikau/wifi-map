@@ -9,8 +9,10 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
+import android.util.Log
 import android.view.*
 import android.widget.*
 import androidx.activity.ComponentActivity
@@ -31,6 +33,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var palette: Palette
     private lateinit var canvas: PlanCanvas
     private lateinit var root: LinearLayout
+    private lateinit var content: FrameLayout
+    private var launchSurvey: LaunchSurveyView? = null
     private lateinit var heading: TextView; private lateinit var status: TextView; private lateinit var selected: TextView; private lateinit var legend: TextView
     private lateinit var survey: Spinner; private lateinit var ap: Spinner; private lateinit var compare: CheckBox
     private lateinit var measure: Button; private lateinit var cancel: Button; private lateinit var settingsButton: Button
@@ -50,14 +54,83 @@ class MainActivity : ComponentActivity() {
         model = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T = SurveyViewModel(ProjectStore(applicationContext), AndroidWifiScanner(applicationContext), Preferences(applicationContext), AndroidUpdater(applicationContext)) as T
         })[SurveyViewModel::class.java]
-        onBackPressedDispatcher.addCallback(this) { model.navigate(Navigation.Close) }
+        content = FrameLayout(this)
+        val initial = model.state.value
+        render(initial)
+        if (savedInstanceState == null) {
+            launchSurvey = LaunchSurveyView.create(this, initial.preferences, text, {
+                logLaunchFrame("survey")
+            }, ::finishLaunchSurvey)
+            launchSurvey?.let { scene ->
+                root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                content.addView(scene, FrameLayout.LayoutParams(-1, -1))
+                applySystemBars()
+                if (Build.VERSION.SDK_INT >= 31) {
+                    splashScreen.setOnExitAnimationListener { systemSplash ->
+                        systemSplash.remove()
+                        scene.begin()
+                    }
+                } else {
+                    scene.post { scene.begin() }
+                }
+            }
+        }
+        setContentView(content)
+        onBackPressedDispatcher.addCallback(this) {
+            if (launchSurvey != null) finishLaunchSurvey() else model.navigate(Navigation.Close)
+        }
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) {
             launch { model.state.collect(::render) }
             launch { model.effects.collect(::effect) }
         } }
     }
     override fun onStart() { super.onStart(); if (::model.isInitialized) model.onForeground() }
-    override fun onStop() { if (::canvas.isInitialized) canvas.stopMotion(); if (::model.isInitialized) { if (isFinishing) model.cancel() else model.onBackground() }; super.onStop() }
+    override fun onStop() {
+        finishLaunchSurvey()
+        if (::canvas.isInitialized) canvas.stopMotion()
+        if (::model.isInitialized) { if (isFinishing) model.cancel() else model.onBackground() }
+        super.onStop()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (Build.VERSION.SDK_INT >= 31 && hasFocus) {
+            // Some starts have no system splash to deliver the exit callback.
+            launchSurvey?.let { scene ->
+                scene.postDelayed({ if (hasWindowFocus()) scene.begin() }, 300)
+            }
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (launchSurvey != null && event.action == KeyEvent.ACTION_DOWN &&
+            event.keyCode in listOf(KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE)
+        ) {
+            finishLaunchSurvey()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun finishLaunchSurvey() {
+        val scene = launchSurvey ?: return
+        launchSurvey = null
+        content.removeView(scene)
+        root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        applySystemBars()
+        if (BuildConfig.DEBUG && content.isShown) content.afterFrameCommitted { logLaunchFrame("workspace") }
+    }
+
+    private fun logLaunchFrame(frame: String) {
+        if (BuildConfig.DEBUG) Log.i("WifiMapLaunch", "$frame committed at ${SystemClock.uptimeMillis()} ms")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applySystemBars() {
+        window.decorView.systemUiVisibility =
+            if (launchSurvey != null || appearance?.dark == true) 0
+            else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+    }
     override fun onResume() {
         super.onResume()
         val result = getSharedPreferences("wifimap-update-result", MODE_PRIVATE)
@@ -78,9 +151,10 @@ class MainActivity : ComponentActivity() {
     private fun rebuild(state: SurveyState) {
         val reopen = settingsDialog?.isShowing == true; settingsDialog?.dismiss(); settingsDialog = null; settingsBody = null; settingsKey = null
         text = Text(this, state.preferences.language); palette = Palette.of(state.preferences.dark); appearance = state.preferences
+        if (::root.isInitialized) content.removeView(root)
         editButtons.clear(); toolButtons.clear(); root = column().also { it.setBackgroundColor(palette.background) }
-        @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = if (state.preferences.dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        applySystemBars()
+        if (launchSurvey != null) root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         root.setOnApplyWindowInsetsListener { view, insets ->
             @Suppress("DEPRECATION") val bars = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.systemBars()).let { intArrayOf(it.left,it.top,it.right,it.bottom) } else intArrayOf(insets.systemWindowInsetLeft,insets.systemWindowInsetTop,insets.systemWindowInsetRight,insets.systemWindowInsetBottom)
             view.setPadding(dp(8)+bars[0],bars[1],dp(8)+bars[2],bars[3]); insets
@@ -123,7 +197,7 @@ class MainActivity : ComponentActivity() {
         status=label("",13f).also { it.setOnClickListener { val error=model.state.value.error;if(error!=null) dialog().setMessage(text[error.key]+if(error.detail.isBlank()) "" else "\n\n"+text["details"]+": "+error.detail).setPositiveButton(text["close"]){_,_->model.dismissError()}.show() } };root.addView(status)
         survey.onItemSelectedListener=listener { index -> model.state.value.project.surveys.getOrNull(index)?.let { model.selectSurvey(it.id) } }
         ap.onItemSelectedListener=listener { index -> model.state.value.aps.getOrNull(index)?.let { model.selectAp(it.bssid) } }
-        setContentView(root)
+        content.addView(root, 0, FrameLayout.LayoutParams(-1, -1))
         if(reopen) showSettings()
     }
     private fun listener(selected:(Int)->Unit)=object:AdapterView.OnItemSelectedListener {override fun onNothingSelected(parent:AdapterView<*>?){};override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){if(!rendering)selected(position)}}
@@ -180,6 +254,9 @@ class MainActivity : ComponentActivity() {
     private fun renderSettings(s:SurveyState){val body=settingsBody?:return;settingsKey=Pair(s.preferences,s.update);body.removeAllViews()
         fun check(key:String,value:Boolean,action:(Boolean)->Unit){body.addView(CheckBox(this).also{it.text=text[key];it.setTextColor(palette.text);it.isChecked=value;it.setOnCheckedChangeListener{_,checked->action(checked)}})}
         body.addView(label(text["appearance"],19f));check("dark",s.preferences.dark){model.preferences(s.preferences.copy(dark=it))};check("reduced_motion",s.preferences.reducedMotion){model.preferences(s.preferences.copy(reducedMotion=it))}
+        check("show_splash_on_launch", s.preferences.showSplashOnLaunch) {
+            model.preferences(s.preferences.copy(showSplashOnLaunch = it))
+        }
         val languages=listOf("English","Русский","Français","Deutsch","Español","Italiano");val codes=listOf("en","ru","fr","de","es","it");body.addView(button("language",edit=false){dialog().setTitle(text["language"]).setItems(languages.toTypedArray()){_,index->model.preferences(model.state.value.preferences.copy(language=codes[index]))}.show()})
         body.addView(label(text["updates"],19f));body.addView(label(text["installed_version"]+": "+BuildConfig.VERSION_NAME+if(BuildConfig.DEBUG)" · "+text["android_debug_build"]else""));check("startup_check",s.preferences.startupUpdates){model.preferences(s.preferences.copy(startupUpdates=it))}
         body.addView(button("check_updates",edit=false){model.checkUpdates(true)}.also{it.isEnabled=s.update !is UpdateStatus.Checking&&s.update !is UpdateStatus.Downloading})

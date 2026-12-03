@@ -68,6 +68,7 @@ with zipfile.ZipFile(args.apk) as archive:
     assert icon[1] in archive.namelist()
     catalog = json.loads(archive.read('assets/catalog.json'))
     assert len(catalog) >= 176 and all(len(row) == 6 and all(isinstance(t, str) and t.strip() for t in row) for row in catalog.values()), 'Incomplete localization'
+    assert archive.read('assets/survey-plan.jpg') == (root.parent/'shared/splash/survey-plan.jpg').read_bytes(), 'Missing or incorrect survey artwork'
     assert archive.read('assets/LICENSE.txt') == (root/'LICENSE').read_bytes(), 'Wrong project license'
     notices = archive.read('assets/THIRD_PARTY_NOTICES.txt')
     assert b'Apache License' in notices and b'kotlinx-coroutines' in notices, 'Missing dependency notices'
@@ -77,6 +78,7 @@ with zipfile.ZipFile(args.apk) as archive:
             definitions |= dex_classes(archive.read(name))
     required = {
         'com/siarheisinelnikau/wifimap/presentation/MainActivity',
+        'com/siarheisinelnikau/wifimap/presentation/LaunchSurveyView',
         'com/siarheisinelnikau/wifimap/presentation/SurveyViewModel',
         'com/siarheisinelnikau/wifimap/platform/AndroidWifiScanner',
         'com/siarheisinelnikau/wifimap/domain/ProjectCodec',

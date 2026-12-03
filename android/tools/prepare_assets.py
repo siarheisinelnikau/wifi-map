@@ -4,6 +4,7 @@ import json
 ROOT = Path(__file__).resolve().parents[1]
 source = json.loads((ROOT.parent/'windows/locales/catalog.json').read_text(encoding='utf-8'))
 source.update({
+'android_splash_skip':['Tap to skip','Коснитесь, чтобы пропустить','Touchez pour passer','Zum Überspringen tippen','Toca para omitir','Tocca per saltare'],
 'android_more':['More','Ещё','Plus','Mehr','Más','Altro'],
 'android_add':['+ Survey','+ Серия','+ Relevé','+ Messreihe','+ Medición','+ Rilievo'],
 'android_compare':['Compare','Сравнить','Comparer','Vergleichen','Comparar','Confronta'],

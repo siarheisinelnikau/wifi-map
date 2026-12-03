@@ -1215,6 +1215,14 @@
     "Avisos de licencia guardados",
     "Avvisi di licenza salvati"
   ],
+  "android_splash_skip": [
+    "Tap to skip",
+    "Коснитесь, чтобы пропустить",
+    "Touchez pour passer",
+    "Zum Überspringen tippen",
+    "Toca para omitir",
+    "Tocca per saltare"
+  ],
   "android_more": [
     "More",
     "Ещё",

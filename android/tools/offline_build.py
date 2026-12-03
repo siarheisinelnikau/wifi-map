@@ -326,7 +326,7 @@ run([build_tools/'aapt2.exe','compile','--dir',ROOT/'app/src/main/res','-o',app_
 generated=OUT/'generated'
 generated.mkdir(exist_ok=True)
 resource_apk=OUT/'resources.ap_'
-command=[build_tools/'aapt2.exe','link','-I',android_jar,'--manifest',manifest_path,'--java',generated,'--custom-package',base_package,'--rename-manifest-package',application_id,'--min-sdk-version','26','--target-sdk-version','35','--version-code',version_code,'--version-name',version_name,'--auto-add-overlay','-A',ROOT/'app/src/main/assets','-o',resource_apk]
+command=[build_tools/'aapt2.exe','link','-I',android_jar,'--manifest',manifest_path,'--java',generated,'--custom-package',base_package,'--rename-manifest-package',application_id,'--min-sdk-version','26','--target-sdk-version','35','--version-code',version_code,'--version-name',version_name,'--auto-add-overlay','-A',ROOT/'app/src/main/assets','-A',ROOT.parent/'shared/splash','-o',resource_apk]
 if namespaces:
     command+=['--extra-packages',':'.join(sorted(namespaces))]
 for resource in [*resources,app_resources]:

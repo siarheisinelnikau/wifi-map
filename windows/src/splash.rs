@@ -1,4 +1,3 @@
-use crate::appearance;
 use egui::{
     Align2, Color32, Context, Event, FontId, Id, Key, LayerId, Order, PointerButton, Rect, Stroke,
     TextureHandle, TextureOptions, pos2, vec2,
@@ -6,14 +5,25 @@ use egui::{
 use std::time::{Duration, Instant};
 use wifi_map::{i18n::Text, preferences::Preferences};
 
-const DURATION: Duration = Duration::from_millis(1320);
-const HANDOFF: f32 = 0.79;
+const DURATION: Duration = Duration::from_millis(1920);
+const HANDOFF: f32 = 0.82;
 const FRAME_INTERVAL: Duration = Duration::from_millis(32);
-const INK: Color32 = Color32::from_rgb(12, 22, 38);
+const INK: Color32 = Color32::from_rgb(16, 27, 39);
 const PAPER: Color32 = Color32::from_rgb(240, 246, 254);
 const BLUE: Color32 = Color32::from_rgb(148, 212, 243);
 const AMBER: Color32 = Color32::from_rgb(242, 195, 142);
 const UV: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+const ROUTE: [(f32, f32, f32); 9] = [
+    (0.430, 0.850, 0.12),
+    (0.357, 0.560, 0.27),
+    (0.395, 0.469, 0.34),
+    (0.552, 0.469, 0.41),
+    (0.552, 0.314, 0.49),
+    (0.552, 0.470, 0.56),
+    (0.747, 0.470, 0.66),
+    (0.756, 0.728, 0.75),
+    (0.872, 0.743, 0.80),
+];
 
 pub struct Animation {
     pub art: TextureHandle,
@@ -25,9 +35,15 @@ impl Animation {
         Self { art, start: None }
     }
 
-    pub fn frame(&mut self, now: Instant) -> Option<Frame> {
-        let start = *self.start.get_or_insert(now);
-        Frame::from_elapsed(now.saturating_duration_since(start))
+    pub fn frame(&self, now: Instant) -> Option<Frame> {
+        Frame::from_elapsed(
+            self.start
+                .map_or(Duration::ZERO, |start| now.saturating_duration_since(start)),
+        )
+    }
+
+    pub fn presented(&mut self, now: Instant) {
+        self.start.get_or_insert(now);
     }
 }
 
@@ -35,8 +51,32 @@ pub fn enabled(prefs: &Preferences) -> bool {
     prefs.show_splash_on_launch && !prefs.reduced_motion
 }
 
+#[cfg(windows)]
+pub fn system_motion_enabled() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+    };
+    let mut enabled = 1_i32;
+    // The Win32 query writes one BOOL into this live stack variable.
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            (&mut enabled as *mut i32).cast(),
+            0,
+        );
+    }
+    enabled != 0
+}
+
+#[cfg(not(windows))]
+pub fn system_motion_enabled() -> bool {
+    true
+}
+
 pub fn load_art(ctx: &Context) -> image::ImageResult<TextureHandle> {
-    let art = image::load_from_memory(include_bytes!("../assets/splash-plan.jpg"))?.into_rgb8();
+    let art =
+        image::load_from_memory(include_bytes!("../../shared/splash/survey-plan.jpg"))?.into_rgb8();
     let size = [art.width() as usize, art.height() as usize];
     Ok(ctx.load_texture(
         "Launch floor plan",
@@ -107,93 +147,115 @@ pub fn paint(ctx: &Context, art: &TextureHandle, text: Text, frame: Frame) {
 
     let width = (viewport.width() - 64.0).clamp(1.0, 1160.0);
     let scale = (width / 1120.0).min((viewport.height() - 32.0).max(1.0) / 510.0);
-    let center = viewport.center() + vec2(120.0 * wipe * scale, 0.0);
-    let enter = smooth(t / 0.49);
-    let art_center = center + vec2((190.0 + 29.0 * (1.0 - enter)) * scale, 0.0);
-    let art_width = (720.0 + 30.0 * enter) * scale;
+    let center = viewport.center() + vec2(84.0 * wipe * scale, 0.0);
+    let enter = smooth(t / 0.43);
+    let art_center = center + vec2((168.0 + 30.0 * (1.0 - enter)) * scale, 0.0);
+    let art_width = (755.0 + 61.0 * enter) * scale;
     let plan = Rect::from_center_size(art_center, vec2(art_width, art_width * (2.0 / 3.0)));
-    painter.image(art.id(), plan, UV, Color32::WHITE);
-
     let point = |x: f32, y: f32| {
         pos2(
             plan.left() + plan.width() * x,
             plan.top() + plan.height() * y,
         )
     };
-    let router = point(0.522, 0.547);
-    let survey = [
-        point(0.322, 0.374),
-        point(0.655, 0.367),
-        point(0.712, 0.638),
-        point(0.321, 0.661),
-        point(0.505, 0.719),
-    ];
-    for (index, location) in survey.into_iter().enumerate() {
-        let strength = smooth((t - 0.23 - index as f32 * 0.055) / 0.14);
-        let end = router.lerp(location, strength);
-        if strength > 0.0 {
+    painter.image(art.id(), plan, UV, Color32::from_gray(172));
+    for (bounds, time, tint) in [
+        (
+            [0.052, 0.538, 0.474, 0.941],
+            0.12,
+            Color32::from_rgb(247, 185, 113),
+        ),
+        (
+            [0.266, 0.060, 0.624, 0.386],
+            0.39,
+            Color32::from_rgb(111, 209, 195),
+        ),
+        (
+            [0.716, 0.376, 0.949, 0.803],
+            0.60,
+            Color32::from_rgb(140, 191, 246),
+        ),
+    ] {
+        let [left, top, right, bottom] = bounds;
+        let reveal = smooth((t - time) / 0.17);
+        if reveal > 0.0 {
+            let front = egui::lerp(left..=right, reveal);
+            let band = Rect::from_min_max(point(left, top), point(front, bottom));
+            painter.rect_filled(band, 0.0, tint.gamma_multiply(0.46));
+            let strength = (1.0 - reveal) * 0.85;
             painter.line_segment(
-                [router, end],
-                Stroke::new(1.25_f32 * scale, BLUE.gamma_multiply(0.27 * strength)),
+                [point(front, top), point(front, bottom)],
+                Stroke::new(2.4 * scale, tint.gamma_multiply(strength)),
             );
-            painter.circle_stroke(
-                location,
-                8.0 * scale,
-                Stroke::new(1.0_f32 * scale, BLUE.gamma_multiply(0.60 * strength)),
-            );
-            painter.circle_filled(location, 3.8 * scale, PAPER.gamma_multiply(strength));
         }
     }
+    let map = painter.with_clip_rect(plan);
+    let (x, y, _) = ROUTE[0];
+    let router = point(x, y);
     for index in 0..3 {
-        let wave = ((t - index as f32 * 0.117) / 0.48).clamp(0.0, 1.0);
+        let wave = ((t + 0.025 - index as f32 * 0.13) / 0.56).clamp(0.0, 1.0);
         if (0.0..1.0).contains(&wave) {
-            let radius = plan.height() * (0.045 + 0.33 * smooth(wave));
-            let strength = smooth(wave * 6.0) * (1.0 - wave);
-            painter.circle_stroke(
+            let radius = plan.width() * (0.055 + 0.64 * wave);
+            let strength = smooth(wave * 11.0) * (1.0 - wave).sqrt();
+            map.circle_stroke(
                 router,
                 radius,
-                Stroke::new(2.0_f32 * scale, BLUE.gamma_multiply(strength)),
+                Stroke::new(9.0 * scale, BLUE.gamma_multiply(0.19 * strength)),
+            );
+            map.circle_stroke(
+                router,
+                radius,
+                Stroke::new(3.1 * scale, BLUE.gamma_multiply(strength)),
             );
         }
     }
-    painter.circle_filled(
-        router,
-        12.0 * scale,
-        AMBER.gamma_multiply(0.20 + 0.19 * enter),
-    );
-    painter.circle_filled(router, 5.2 * scale, AMBER);
-
-    let brand = center + vec2(-490.0 * scale, -111.0 * scale);
-    if let Some(logo) = appearance::logo_texture(ctx) {
-        painter.image(
-            logo.id(),
-            Rect::from_min_size(brand, vec2(61.0, 61.0) * scale),
-            UV,
-            Color32::WHITE,
+    let mut probe = router;
+    for segment in ROUTE.windows(2) {
+        let (x, y, start) = segment[0];
+        let (end_x, end_y, end) = segment[1];
+        if t < start {
+            break;
+        }
+        let from = point(x, y);
+        probe = from.lerp(point(end_x, end_y), smooth((t - start) / (end - start)));
+        map.line_segment(
+            [from, probe],
+            Stroke::new(8.0 * scale, INK.gamma_multiply(0.78)),
         );
+        map.line_segment([from, probe], Stroke::new(3.2 * scale, PAPER));
     }
+    for index in [0, 1, 4, 8] {
+        let (x, y, time) = ROUTE[index];
+        if index == 0 || t >= time {
+            let location = point(x, y);
+            map.circle_filled(location, 8.0 * scale, INK);
+            map.circle_stroke(location, 8.0 * scale, Stroke::new(2.4 * scale, AMBER));
+            map.circle_filled(location, 3.7 * scale, AMBER);
+        }
+    }
+    let halo = if t < 0.80 {
+        0.32
+    } else {
+        0.32 + 0.24 * (1.0 - wipe)
+    };
+    map.circle_filled(probe, 20.0 * scale, BLUE.gamma_multiply(halo));
+    map.circle_filled(probe, 8.0 * scale, INK);
+    map.circle_stroke(probe, 8.0 * scale, Stroke::new(3.0 * scale, PAPER));
+
+    let brand = center + vec2(-500.0 * scale, -57.0 * scale);
     painter.text(
-        brand + vec2(0.0, 76.0) * scale,
+        brand,
         Align2::LEFT_TOP,
         "WifiMap",
-        FontId::proportional(69.0 * scale),
+        FontId::proportional(61.0 * scale),
         PAPER,
     );
     painter.text(
-        brand + vec2(1.0, 159.0) * scale,
+        brand + vec2(1.0, 78.0) * scale,
         Align2::LEFT_TOP,
         text.get("tagline"),
         FontId::proportional(18.0 * scale),
         BLUE,
-    );
-    let bar = brand + vec2(1.0, 212.0) * scale;
-    painter.line_segment(
-        [bar, bar + vec2(123.0 * scale, 0.0)],
-        Stroke::new(1.0_f32 * scale, BLUE.gamma_multiply(0.26)),
-    );
-    painter.line_segment(
-        [bar, bar + vec2(123.0 * scale * t, 0.0)],
-        Stroke::new(2.0_f32 * scale, AMBER),
     );
     painter.text(
         viewport.right_bottom() - vec2(33.0, 25.0),
@@ -223,6 +285,13 @@ mod tests {
         let ctx = Context::default();
         let mut animation = Animation::new(load_art(&ctx).unwrap());
         assert!(!animation.frame(origin).unwrap().shows_workspace());
+        assert!(
+            !animation
+                .frame(origin + DURATION)
+                .unwrap()
+                .shows_workspace()
+        );
+        animation.presented(origin);
         assert!(
             !animation
                 .frame(origin + Duration::from_millis(650))

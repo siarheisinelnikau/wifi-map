@@ -179,8 +179,8 @@ impl Screen {
             "workspace" => Some(Self::Workspace),
             "settings" => Some(Self::Settings),
             "splash" => Some(Self::Splash(Duration::ZERO)),
-            "splash-reveal" => Some(Self::Splash(Duration::from_millis(640))),
-            "splash-handoff" => Some(Self::Splash(Duration::from_millis(1180))),
+            "splash-reveal" => Some(Self::Splash(Duration::from_millis(1250))),
+            "splash-handoff" => Some(Self::Splash(Duration::from_millis(1760))),
             _ => None,
         }
     }
