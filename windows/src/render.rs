@@ -178,9 +178,9 @@ impl Screen {
         match name {
             "workspace" => Some(Self::Workspace),
             "settings" => Some(Self::Settings),
-            "splash" => Some(Self::Splash(Duration::ZERO)),
-            "splash-reveal" => Some(Self::Splash(Duration::from_millis(1250))),
-            "splash-handoff" => Some(Self::Splash(Duration::from_millis(1760))),
+            "splash" => Some(Self::Splash(Duration::from_millis(960))),
+            "splash-reveal" => Some(Self::Splash(Duration::from_millis(1540))),
+            "splash-handoff" => Some(Self::Splash(Duration::from_millis(1680))),
             _ => None,
         }
     }
@@ -195,11 +195,10 @@ pub fn capture(
     appearance::apply_style(&ctx, theme, true);
     appearance::load_logo(&ctx, &appearance::icon()?);
     let scene = match screen {
-        Screen::Splash(elapsed) => Some((
-            splash::load_art(&ctx)?,
+        Screen::Splash(elapsed) => Some(
             splash::Frame::from_elapsed(elapsed)
                 .ok_or("Splash capture phase exceeds its duration")?,
-        )),
+        ),
         _ => None,
     };
     let (sender, receiver) = mpsc::channel();
@@ -233,14 +232,11 @@ pub fn capture(
                 ..Default::default()
             },
             |ctx| {
-                if scene
-                    .as_ref()
-                    .is_none_or(|(_, frame)| frame.shows_workspace())
-                {
+                if scene.is_none_or(splash::Frame::shows_workspace) {
                     app.ui(ctx);
                 }
-                if let Some((art, frame)) = &scene {
-                    splash::paint(ctx, art, app.text(), *frame);
+                if let Some(frame) = scene {
+                    splash::paint(ctx, theme, app.text(), frame);
                 }
             },
         );

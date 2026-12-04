@@ -105,6 +105,9 @@ struct RenderState {
     theme: Theme,
     #[cfg(windows)]
     placement: Placement,
+    /// The window is shown but kept off the screen until its first frame is presented.
+    #[cfg(windows)]
+    cloaked: bool,
 }
 pub struct Host {
     proxy: EventLoopProxy<Event>,
@@ -123,6 +126,14 @@ pub struct Host {
     activations: u32,
     #[cfg(windows)]
     launch_waiting: Vec<Incoming>,
+}
+#[cfg(windows)]
+impl RenderState {
+    fn uncloak(&mut self) {
+        if std::mem::take(&mut self.cloaked) {
+            crate::window_geometry::cloak(&self.window, false);
+        }
+    }
 }
 impl Host {
     fn create(&mut self, event_loop: &ActiveEventLoop) -> Result<(), Box<dyn std::error::Error>> {
@@ -165,7 +176,7 @@ impl Host {
         let mut app = WifiApp::new(ctx.clone(), receiver, sink, self.initial.take());
         app.check_updates(false);
         if splash::enabled(&app.prefs) && splash::system_motion_enabled() {
-            self.splash = splash::load_art(&ctx).ok().map(Animation::new);
+            self.splash = Some(Animation::default());
         }
         if let Some(path) = &self.update_failed {
             app.status = Some(wifi_map::error::AppError::detail(
@@ -188,8 +199,13 @@ impl Host {
             theme,
             #[cfg(windows)]
             placement,
+            #[cfg(windows)]
+            cloaked: true,
         });
-        // AccessKit must be initialized before first visibility.
+        // AccessKit must be initialized before first visibility. The first frame is presented
+        // while the window is cloaked, so it never shows as an unpainted white rectangle.
+        #[cfg(windows)]
+        crate::window_geometry::cloak(&window, true);
         window.set_visible(true);
         window.request_redraw();
         if let Some(mode) = self.probe.take() {
@@ -247,6 +263,8 @@ impl Host {
         };
         if state.window.is_minimized() == Some(true) {
             state.schedule.visibility(false);
+            #[cfg(windows)]
+            state.uncloak();
             return Ok(());
         }
         if !state.schedule.visible {
@@ -287,18 +305,15 @@ impl Host {
                     modifiers: egui::Modifiers::NONE,
                 });
             }
-            let frame = if self.splash.is_some() {
-                let skip = splash::skip_requested(&raw.events);
+            let frame = if let Some(animation) = &mut self.splash {
+                // A click or key press runs the ending of the launch scene at once.
+                if splash::skip_requested(&raw.events) {
+                    animation.dismiss(start);
+                }
                 // Input used to skip the splash also belongs to this frame, including
                 // any matching release. Keep it away from workspace controls.
                 raw.events.clear();
-                if skip {
-                    None
-                } else {
-                    self.splash
-                        .as_ref()
-                        .and_then(|animation| animation.frame(start))
-                }
+                animation.frame(start)
             } else {
                 None
             };
@@ -312,8 +327,8 @@ impl Host {
                 } else {
                     app.drain_events(ctx);
                 }
-                if let (Some(frame), Some(animation)) = (frame, &self.splash) {
-                    splash::paint(ctx, &animation.art, app.text(), frame);
+                if let Some(frame) = frame {
+                    splash::paint(ctx, app.prefs.theme, app.text(), frame);
                     ctx.request_repaint_after(frame.next_frame());
                 }
             });
@@ -357,6 +372,8 @@ impl Host {
         let mut buffer = state.surface.buffer_mut()?;
         buffer.copy_from_slice(&state.bitmap.pixels);
         buffer.present()?;
+        #[cfg(windows)]
+        state.uncloak();
         self.stats.presents += 1;
         let presented = Instant::now();
         if self.stats.presents == 1

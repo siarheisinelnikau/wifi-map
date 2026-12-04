@@ -33,7 +33,6 @@ android {
         release { isMinifyEnabled = false }
     }
     buildFeatures { buildConfig = true }
-    sourceSets.getByName("main").assets.srcDir(rootProject.file("../shared/splash"))
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     packaging { resources.excludes += setOf("META-INF/DEPENDENCIES", "META-INF/INDEX.LIST") }

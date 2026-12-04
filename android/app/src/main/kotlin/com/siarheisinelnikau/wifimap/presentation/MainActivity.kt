@@ -36,7 +36,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var canvas: PlanCanvas
     private lateinit var root: LinearLayout
     private lateinit var content: FrameLayout
-    private var launchSurvey: LaunchSurveyView? = null
+    private var launchSplash: LaunchSplash? = null
     private lateinit var heading: TextView; private lateinit var status: TextView; private lateinit var selected: TextView; private lateinit var legend: TextView
     private lateinit var survey: Spinner; private lateinit var ap: Spinner; private lateinit var compare: CheckBox
     private lateinit var measure: Button; private lateinit var cancel: Button; private lateinit var settingsButton: Button
@@ -59,27 +59,14 @@ class MainActivity : ComponentActivity() {
         content = FrameLayout(this)
         val initial = model.state.value
         render(initial)
-        if (savedInstanceState == null) {
-            launchSurvey = LaunchSurveyView.create(this, initial.preferences, text, {
-                logLaunchFrame("survey")
-            }, ::finishLaunchSurvey)
-            launchSurvey?.let { scene ->
-                root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                content.addView(scene, FrameLayout.LayoutParams(-1, -1))
-                applySystemBars()
-                if (Build.VERSION.SDK_INT >= 31) {
-                    splashScreen.setOnExitAnimationListener { systemSplash ->
-                        systemSplash.remove()
-                        scene.begin()
-                    }
-                } else {
-                    scene.post { scene.begin() }
-                }
-            }
+        if (savedInstanceState == null && LaunchSplash.shouldShow(this, initial.preferences)) {
+            launchSplash = LaunchSplash(this, content, { root }, initial.preferences, text, {
+                logLaunchFrame("splash")
+            }, ::launchSplashGone)
         }
         setContentView(content)
         onBackPressedDispatcher.addCallback(this) {
-            if (launchSurvey != null) finishLaunchSurvey() else model.navigate(Navigation.Close)
+            launchSplash?.skip() ?: model.navigate(Navigation.Close)
         }
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) {
             launch { model.state.collect(::render) }
@@ -88,28 +75,14 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStart() { super.onStart(); if (::model.isInitialized) model.onForeground() }
     override fun onStop() {
-        finishLaunchSurvey()
+        launchSplash?.dismiss()
         if (::canvas.isInitialized) canvas.stopMotion()
         if (::model.isInitialized) { if (isFinishing) model.cancel() else model.onBackground() }
         super.onStop()
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (Build.VERSION.SDK_INT >= 31 && hasFocus) {
-            // Some starts have no system splash to deliver the exit callback.
-            launchSurvey?.let { scene ->
-                scene.postDelayed({ if (hasWindowFocus()) scene.begin() }, 300)
-            }
-        }
-    }
-
-    private fun finishLaunchSurvey() {
-        val scene = launchSurvey ?: return
-        launchSurvey = null
-        content.removeView(scene)
-        root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-        applySystemBars()
+    private fun launchSplashGone() {
+        launchSplash = null
         if (BuildConfig.DEBUG && content.isShown) content.afterFrameCommitted { logLaunchFrame("workspace") }
     }
 
@@ -154,7 +127,7 @@ class MainActivity : ComponentActivity() {
         if (::root.isInitialized) content.removeView(root)
         editButtons.clear(); toolButtons.clear(); root = column().also { it.setBackgroundColor(palette.background) }
         applySystemBars()
-        if (launchSurvey != null) root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        if (launchSplash?.released == false) root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         root.setOnApplyWindowInsetsListener { view, insets ->
             @Suppress("DEPRECATION") val bars = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.systemBars()).let { intArrayOf(it.left,it.top,it.right,it.bottom) } else intArrayOf(insets.systemWindowInsetLeft,insets.systemWindowInsetTop,insets.systemWindowInsetRight,insets.systemWindowInsetBottom)
             view.setPadding(dp(8)+bars[0],bars[1],dp(8)+bars[2],bars[3]); insets

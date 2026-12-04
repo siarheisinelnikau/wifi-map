@@ -3,6 +3,7 @@ use std::{mem::size_of, path::PathBuf, ptr};
 use wifi_map::persistence;
 use windows_sys::Win32::{
     Foundation::{HWND, RECT},
+    Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute},
     Graphics::Gdi::{
         GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO,
         MonitorFromRect,
@@ -214,11 +215,35 @@ fn monitor_for(bounds: Bounds, flags: u32) -> windows_sys::Win32::Graphics::Gdi:
     unsafe { MonitorFromRect(&bounds.win32(), flags) }
 }
 
-fn place_window(window: &Window, bounds: Bounds) -> bool {
-    let Ok(handle) = window.window_handle() else {
-        return false;
-    };
+fn hwnd(window: &Window) -> Option<HWND> {
+    let handle = window.window_handle().ok()?;
     let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return None;
+    };
+    Some(handle.hwnd.get() as HWND)
+}
+
+/// Keeps a shown window off the screen until `cloaked` is cleared. Windows paints a new window
+/// white until its first frame arrives; a cloaked window can present that frame first.
+pub fn cloak(window: &Window, cloaked: bool) {
+    let Some(hwnd) = hwnd(window) else {
+        return;
+    };
+    let value = i32::from(cloaked);
+    // SAFETY: The HWND belongs to the live winit Window on this UI thread, and DWM copies the
+    // BOOL it reads from this live stack variable.
+    unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAK as u32,
+            (&value as *const i32).cast(),
+            size_of::<i32>() as u32,
+        );
+    }
+}
+
+fn place_window(window: &Window, bounds: Bounds) -> bool {
+    let Some(hwnd) = hwnd(window) else {
         return false;
     };
     let Some((width, height)) = bounds.size() else {
@@ -227,7 +252,7 @@ fn place_window(window: &Window, bounds: Bounds) -> bool {
     // SAFETY: The HWND belongs to the live winit Window on this UI thread.
     unsafe {
         SetWindowPos(
-            handle.hwnd.get() as HWND,
+            hwnd,
             ptr::null_mut(),
             bounds.left,
             bounds.top,
